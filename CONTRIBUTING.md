@@ -27,6 +27,10 @@ If a change requires a third-party package at runtime, it belongs behind an
 optional extra with a working stdlib fallback — not in the core. `python -c
 "import beacon"` must keep working in an empty environment, and CI asserts it.
 
+Before sharing changes, check the proposed files, Git metadata and generated
+outputs for secrets and personal data. The [local privacy guide](docs/pr-guard.md)
+explains how to run the developer checks and review their limits.
+
 ## The rules that matter
 
 **Never let "not run" become a pass.** A subject that errored, timed out, was

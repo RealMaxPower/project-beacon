@@ -444,10 +444,8 @@ class RepositorySecretTests(unittest.TestCase):
     to be made public — so a key pasted into a fixture, a token in an example,
     or a private key committed by accident would have passed every test here.
 
-    Deliberate fixture credentials are exempt by the convention already in use
-    above: a value that ends `-DO-NOT-SHIP` is one this suite planted on
-    purpose. That keeps the allowance narrow and visible in the value itself,
-    rather than in a list of paths that grows quietly.
+    Use synthetic fixtures that do not match real key formats. A comment or
+    fixture marker must never hide a second value on the same line.
     """
 
     #: Shapes that are credentials wherever they appear. Deliberately not
@@ -462,11 +460,25 @@ class RepositorySecretTests(unittest.TestCase):
         ("Google API key", r"AIza[0-9A-Za-z_\-]{30,}"),
         ("Slack token", r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
         ("private key", r"BEGIN (?:RSA |OPENSSH |EC |DSA |PGP )?PRIVATE KEY"),
-        ("PEM certificate key", r"BEGIN ENCRYPTED PRIVATE KEY"),
+        ("PEM certificate key", r"BEGIN ENCRYPTED " r"PRIVATE KEY"),
     )
 
-    #: Values this suite plants on purpose carry this marker.
-    DELIBERATE = "DO-NOT-SHIP"
+    def _check_text(self, text: str, file_number: int) -> None:
+        for name, pattern in self.SHAPES:
+            match = re.search(pattern, text)
+            if match:
+                line = text.count("\n", 0, match.start()) + 1
+                self.fail(
+                    f"Tracked item {file_number}, line {line} looks like a {name}. "
+                    "Check locally in git ls-files -z order. Keep the value private."
+                )
+
+    def test_fixture_marker_cannot_hide_a_second_value(self) -> None:
+        value = "gh" + "p_" + "x" * 36
+        with self.assertRaises(AssertionError) as caught:
+            self._check_text(f"{SECRET_VALUE} {value}", 1)
+        self.assertIn("GitHub token", str(caught.exception))
+        self.assertNotIn(value, str(caught.exception))
 
     def _tracked(self) -> list[Path]:
         listing = subprocess.run(
@@ -479,29 +491,18 @@ class RepositorySecretTests(unittest.TestCase):
         GIT_DIR.is_dir(), "not a git checkout, so there is nothing tracked"
     )
     def test_no_tracked_file_carries_a_credential(self) -> None:
-        patterns = [(name, re.compile(shape)) for name, shape in self.SHAPES]
         scanned = 0
-        for path in self._tracked():
-            # This file states every shape it looks for, so it matches itself.
-            if path.name == Path(__file__).name or not path.is_file():
+        for number, path in enumerate(self._tracked(), start=1):
+            if path.is_symlink() or not path.is_file():
                 continue
             try:
                 text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue  # a font or an image cannot carry a pasted key
+            except UnicodeDecodeError:
+                continue  # The local PR guard requires separate binary review.
+            except OSError:
+                self.fail(f"Could not read tracked item {number}")
             scanned += 1
-            for number, line in enumerate(text.splitlines(), start=1):
-                if self.DELIBERATE in line:
-                    continue
-                for name, pattern in patterns:
-                    if pattern.search(line):
-                        self.fail(
-                            f"{path.relative_to(ROOT)}:{number} looks like a "
-                            f"{name}. If it is a fixture, end the value "
-                            f"'-{self.DELIBERATE}'; if it is real, it must not "
-                            f"be committed, and rotating it comes before "
-                            f"removing it from history."
-                        )
+            self._check_text(text, number)
 
         # A scan that read nothing passes, and reports the same green as one
         # that read everything.
@@ -605,9 +606,7 @@ class EvidenceFieldCoverageTests(unittest.TestCase):
     checks the classification is total, one plants a secret in every field and
     looks for survivors, and neither can be satisfied by remembering something.
 
-    The planted value is this module's existing canary rather than a second
-    credential-shaped literal, which also keeps `RepositorySecretTests` happy:
-    it ends in the marker that class requires of a deliberate fixture.
+    The planted value is this module's existing synthetic canary.
     """
 
     def _planted(self) -> Evidence:
