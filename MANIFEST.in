@@ -64,6 +64,7 @@ recursive-include conformance *.md *.py *.json
 # sdist — a test that passes because it found nothing, which is the failure
 # `test_every_directory_the_suite_reads_is_packaged` exists to catch, and did.
 recursive-include tools *.py
+include tools/pr_entities.swift
 
 prune conformance/a2a-js/node_modules
 prune conformance/a2a-java/target

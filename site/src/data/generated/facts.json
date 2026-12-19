@@ -96,6 +96,7 @@
     "architecture.md",
     "beacon-test-run.md",
     "failure-taxonomy.md",
+    "pr-guard.md",
     "production-readiness.md",
     "protocol-contracts.md",
     "releasing.md",
