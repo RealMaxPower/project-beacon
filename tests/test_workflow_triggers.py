@@ -222,6 +222,18 @@ class MatrixCoverageTests(unittest.TestCase):
         slice_job = ci[ci.index("vertical-slice:"):]
         self.assertIn("windows-latest", slice_job[: slice_job.index("steps:")])
 
+    def test_cli_runs_stay_on_the_runner(self) -> None:
+        """The MCP workspace contains a client config with a bearer token."""
+        ci = self.CI.read_text(encoding="utf-8")
+        job = ci.split("\n  vertical-slice:", 1)[1]
+        job = re.split(r"^  [\w-]+:", job, maxsplit=1, flags=re.M)[0]
+        steps = "\n".join(_uncommented(job)).lower()
+        self.assertIn("--adapter mcp-host", steps)
+        self.assertNotIn(
+            "actions/upload-artifact", steps,
+            "Keep CLI workspaces private until a separate export is reviewed.",
+        )
+
 
 class LocalEquivalentTests(unittest.TestCase):
     """

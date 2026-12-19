@@ -133,13 +133,9 @@ jobs:
       - name: Run the adversarial subject suite
         run: python examples/subjects/run_suite.py
 
-      - name: Upload evidence bundles
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: beacon-evidence
-          path: .beacon/runs/
-          if-no-files-found: warn
+      # Keep runs on this runner, including on failure. The MCP workspace
+      # contains a client config with a bearer token. Any future upload needs
+      # its own reviewed export directory.
 
   coverage:
     name: coverage floor
