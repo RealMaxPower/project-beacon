@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +44,25 @@ class ReleaseDriftTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.drift = _load().drift
+
+    def test_offline_success_never_claims_publication(self):
+        module = _load()
+        version = module.declared_version(module.PYPROJECT.read_text())
+        for tags in (set(), {"v" + version}):
+            out = io.StringIO()
+            with patch("sys.argv", ["drift", "--offline"]), patch.object(module, "_tags", return_value=tags), \
+                 patch.object(module, "_declared_days_ago", return_value=0.1), \
+                 patch.object(module, "_published") as remote, contextlib.redirect_stdout(out):
+                self.assertEqual(module.main(), 0)
+                remote.assert_not_called()
+            self.assertNotIn("published", out.getvalue())
+            self.assertIn("local tag", out.getvalue())
+
+    def test_git_failure_is_not_a_new_version(self):
+        module = _load()
+        with patch.object(module.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "")):
+            with self.assertRaises(SystemExit):
+                module._declared_days_ago("0.0.0")
 
     def test_a_version_declared_tagged_and_published_is_quiet(self) -> None:
         self.assertEqual(

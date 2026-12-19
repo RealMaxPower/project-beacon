@@ -31,6 +31,69 @@ Before sharing changes, check the proposed files, Git metadata and generated
 outputs for secrets and personal data. The [local privacy guide](docs/pr-guard.md)
 explains how to run the developer checks and review their limits.
 
+## Repeat the local checks
+
+Maintainers can run `tools/pr_check.py` from the root of a standalone,
+full-history checkout on macOS with local tags. It checks a reviewed change in
+disposable copies. The tool leaves your index and working files alone. It
+cannot authorize a commit or push. Review code before running it. A local
+copy isolates build products but **does not sandbox untrusted code**.
+
+Use a trusted copy of the check scripts and the [offline detector
+policy](docs/pr-guard.md). Prepare a Python 3.13 environment with jsonschema,
+coverage, build, setuptools, wheel and twine. Put Python 3.11, 3.12, 3.13,
+Git and Node 22 with npm on PATH. Provision the locked npm cache, Chrome,
+Firefox and WebKit in advance. Use an offline test profile with loopback
+access. The tool needs neither account credentials nor a remote. Keep the
+temporary directory, policy, proposal and all results private and outside Git.
+
+Start at the agreed base on the intended topic branch. List **every** changed
+path, including additions and deletions. Either leave the source index at the
+base or stage the exact candidate separately. Mixed edits block the run.
+Put proposed public text, including the commit message, public attribution
+and PR description, in a plain text file. Review the destination separately.
+For example, with a new output directory under an existing private directory,
+run the following command. Substitute your repository, branch and paths.
+
+```sh
+umask 077
+python3 -B tools/pr_check.py candidate --base "$BASE_SHA" \
+  --destination owner/repository:work/topic --policy "$PRIVATE/policy.json" \
+  --proposal "$PRIVATE/proposal.txt" --work "$PRIVATE/first" \
+  --focus tests.test_release_drift -- tools/check_release_drift.py tests/test_release_drift.py
+```
+
+The tool inspects the complete index in the copy, the patch and proposed
+text before running code. Resolve source findings in the guard policy and
+start again in a fresh directory. A complete run checks the website and
+three browser engines, local tags, focused tests, three dependency-free
+interpreters, schema validation, branch coverage, loopback CLI examples,
+each manifest verdict and evidence bundle, a wheel installed outside the
+checkout, and the unpacked source distribution. It checks archive ownership
+with an isolated build profile. This says nothing about a separate release build.
+
+Exit 2 means incomplete. Exit 1 requires review. A finished run writes
+`receipt.json` and prints its SHA-256. Keep that digest independently. The
+receipt pins the inputs, destination and test and scan summaries. Its sibling
+files contain private guard inventories. The `generated` directory contains
+**raw** outputs for local review, including failed logs. Never share it.
+Examine findings using the guard guide. After a complete run, repeat the
+same command with `--verify "$DIGEST"` before the path list. For generated
+findings, also pass `--reviews "$PRIVATE/reviews.json"` with a single
+`reviews` object in the guard policy format. Keep the original policy fixed.
+Rechecking compares the original receipt, rebuilds the input inventory and
+rescans the saved outputs. It does not rerun tests. Keep the review digest
+with the result. Discard private scratch material after verification.
+
+Exit 0 means the local checks passed for that snapshot. A candidate still
+needs explicit commit approval. After an approved commit, use `committed`
+with the same base and paths, `--tip "$TIP_SHA"`, and a fresh output directory.
+This repeats the tests on the signed-off linear history and scans the whole
+outgoing range. Compare the two tree fingerprints. Recheck against the pinned
+receipt, confirm the live destination and request separate push approval.
+Restart after any edit, tool or policy change. Keep hosted CI, independent
+evaluation and publication decisions separate.
+
 ## The rules that matter
 
 **Never let "not run" become a pass.** A subject that errored, timed out, was

@@ -16,6 +16,9 @@ Run against `<commit>`:
 
 - [ ] `python3 -W error::ResourceWarning -m unittest discover -s tests` passes
 - [ ] `python3 examples/subjects/run_suite.py` still reports every verdict correct
+- [ ] Rechecked the [local test results](../CONTRIBUTING.md#repeat-the-local-checks)
+      against this exact commit. List the tested versions and explain any skips.
+      Keep receipts, run workspaces and logs private.
 - [ ] Checked for secrets and personal data in the outgoing changes, Git
       metadata, proposed PR text and any generated files being shared.
       Describe coverage and gaps only. Keep matches and raw reports private.
