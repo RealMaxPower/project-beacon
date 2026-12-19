@@ -28,10 +28,9 @@ import { scenarioCopy } from "@/data/copy";
 interface Props {
   selected: string | null;
   runnable: Set<string>;
-  onPick: (id: string) => void;
 }
 
-export function PickScenario({ selected, runnable, onPick }: Props) {
+export function PickScenario({ selected, runnable }: Props) {
   const [replayable, shipsOnly] = useMemo(() => {
     const yes = scenarios.filter((s) => runnable.has(s.id));
     const no = scenarios.filter((s) => !runnable.has(s.id));
@@ -67,7 +66,6 @@ export function PickScenario({ selected, runnable, onPick }: Props) {
             scenario={scenario}
             href={`/playground/${scenario.id}`}
             selected={selected === scenario.id}
-            onPick={() => onPick(scenario.id)}
           />
         ))}
       </div>
@@ -83,20 +81,6 @@ export function PickScenario({ selected, runnable, onPick }: Props) {
           </summary>
 
           <ul className="grid gap-x-6 gap-y-2 border-t border-line px-5 py-4 sm:grid-cols-2 xl:grid-cols-3">
-            {/*
-              * Links, and real ones — no handler, no `preventDefault`.
-              *
-              * The rule deciding which kind a scenario gets: in place when the
-              * flow continues on this page, a full navigation when the
-              * destination is a different page. A card above selects something
-              * with five more steps behind it here; one of these goes to a page
-              * that has no step two, so intercepting the click would only
-              * simulate the navigation it was already going to make.
-              *
-              * These were plain text until now, which is the reason seventy-six
-              * of the eighty-three scenario pages had no clickable route to
-              * them from anywhere on the site.
-              */}
             {shipsOnly.map((scenario) => (
               <li key={scenario.slug} className="text-[13px] leading-snug">
                 <a

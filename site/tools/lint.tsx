@@ -310,7 +310,6 @@ const screens: [string, () => string][] = [
         <PickScenario
           selected={null}
           runnable={new Set(fixtures.map((f) => f.scenario))}
-          onPick={() => {}}
         />,
       ),
   ],

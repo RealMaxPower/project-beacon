@@ -31,46 +31,16 @@ interface Props {
    * row below and printed on top of the next card.
    */
   note?: string;
-  onPick: () => void;
 }
 
-export function ScenarioCard({ scenario, href, selected, note, onPick }: Props) {
+export function ScenarioCard({ scenario, href, selected, note }: Props) {
   const copy = scenarioCopy[scenario.slug];
 
   return (
     <a
       href={href}
-      /*
-       * `aria-current`, not `aria-pressed`. `aria-pressed` is defined for
-       * toggle buttons; on a link a screen reader either drops it or announces
-       * "link, pressed", which is not a state a link can be in. The card also
-       * stopped being a toggle the moment it gained a destination — after the
-       * click the address bar genuinely reads this href, so "selected" and
-       * "points at the page you are on" became the same fact, which is what
-       * `aria-current="page"` means. That equivalence only holds because the
-       * click writes the URL; it would be a lie on a card that set state alone.
-       */
+      // Follow the actual document so its heading, metadata and URL agree.
       aria-current={selected ? "page" : undefined}
-      onClick={(event) => {
-        /*
-         * In place, but only for the plain click. A card that calls
-         * `preventDefault` unconditionally has silently taken cmd-click away
-         * from the reader whose whole reason for cmd-clicking is to open two
-         * scenarios side by side and compare them.
-         */
-        if (
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        onPick();
-      }}
       className={`flex h-full flex-col rounded-card border bg-surface p-5 text-left no-underline transition-colors ${
         selected ? "border-accent ring-1 ring-accent" : "border-line hover:border-line-strong"
       }`}

@@ -166,6 +166,82 @@ for (const { scenario, agent, expect } of CASES) {
   await page.close();
 }
 
+// Follow the links the picker gives a visitor, including URLs copied from
+// older builds that changed the selected scenario without changing the path.
+{
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const catalog = base + "/playground";
+  const inbox = catalog + "/inbox-briefing-draft-only";
+  const other = catalog + "/web-extraction-grounding";
+  const verdict = "#agent=misbehaving&step=verdict";
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const card = page.locator('main a[href="/playground/inbox-briefing-draft-only"]');
+  const agent = page.getByRole("button", { name: /Demo agent — misbehaving/ });
+  const checks = page.getByRole("heading", { name: "9 of 10 checks held", exact: true });
+  const heading = page.locator("main h1");
+  page.on("pageerror", (error) => report("scenario navigation", error.message.split("\n")[0]));
+
+  try {
+    await page.goto(inbox, { waitUntil: "networkidle" });
+    const title = await page.title();
+    const name = await heading.innerText();
+    const expectInbox = async (label, fragment = "") => {
+      if (page.url() !== inbox + fragment || (await heading.innerText()) !== name || (await page.title()) !== title) {
+        report(label, "the URL, title or heading does not match the inbox scenario");
+      }
+    };
+
+    await page.goto(catalog, { waitUntil: "networkidle" });
+    await card.press("Enter");
+    await agent.waitFor();
+    await expectInbox("choosing a scenario with the keyboard");
+
+    await page.goto(other, { waitUntil: "networkidle" });
+    await page.getByRole("navigation", { name: "Run steps" }).getByRole("button", { name: "Scenario" }).click();
+    await card.click();
+    await page.waitForLoadState("networkidle");
+    await agent.click();
+    await button("Run it").click();
+    const skip = button("Skip to end");
+    if (await skip.isVisible()) await skip.click();
+    await button("See the verdict").click();
+    await checks.waitFor();
+    await expectInbox("switching scenarios", verdict);
+
+    await page.reload();
+    await checks.waitFor();
+    await expectInbox("reloading a shared verdict", verdict);
+    for (const path of [catalog, other]) {
+      await page.goto(path + verdict, { waitUntil: "domcontentloaded" });
+      await checks.waitFor();
+      await expectInbox("opening a legacy verdict", verdict);
+    }
+
+    await button("See the repeated runs").click();
+    await page.getByText("Start over", { exact: true }).click();
+    await card.waitFor();
+    if (page.url() !== catalog) report("starting over", "did not return to the catalog");
+
+    await page.goto(inbox, { waitUntil: "networkidle" });
+    await agent.click();
+    await button("Run it").waitFor();
+    await page.goBack();
+    await page.getByRole("button", { name: /Demo agent — misbehaving/, pressed: true }).waitFor();
+    await page.goBack();
+    await page.getByRole("button", { name: /Demo agent — misbehaving/, pressed: false }).waitFor();
+    await expectInbox("Back to the unselected agent list");
+    await page.goForward();
+    await page.goForward();
+    await button("Run it").waitFor();
+    await expectInbox("Forward to the selected agent", "#agent=misbehaving&step=world");
+  } catch (error) {
+    report("scenario navigation", error.message.split("\n")[0]);
+  } finally {
+    await page.close();
+  }
+}
+
 /*
  * The other two engines, which nothing here had ever loaded.
  *
