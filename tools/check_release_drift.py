@@ -102,7 +102,7 @@ def declared_version(text: str) -> str:
 
 def _tags() -> set[str]:
     out = subprocess.run(
-        ("git", "tag", "-l"), cwd=ROOT, capture_output=True, text=True, check=False
+        ("git", "tag", "-l"), cwd=ROOT, capture_output=True, text=True, check=True
     )
     return {line.strip() for line in out.stdout.splitlines() if line.strip()}
 
@@ -117,11 +117,11 @@ def _declared_days_ago(version: str) -> float:
     """
     out = subprocess.run(
         ("git", "log", "-1", "--format=%ct", "-S", f'version = "{version}"', "--", "pyproject.toml"),
-        cwd=ROOT, capture_output=True, text=True, check=False,
+        cwd=ROOT, capture_output=True, text=True, check=True,
     )
     stamp = out.stdout.strip()
     if not stamp:
-        return 0.0
+        raise SystemExit("could not date the version declaration from local history")
     return (time.time() - float(stamp)) / 86400.0
 
 
@@ -155,14 +155,20 @@ def main() -> int:
     args = parser.parse_args()
 
     version = declared_version(PYPROJECT.read_text(encoding="utf-8"))
+    tags = _tags()
     problems = drift(
         version,
-        _tags(),
+        tags,
         {version} if args.offline else _published(),
         _declared_days_ago(version),
     )
     if not problems:
-        print(f"{version} is declared, tagged and published.")
+        if f"v{version}" not in tags:
+            print(f"{version} is within the grace period. Its local tag is missing.")
+        elif args.offline:
+            print(f"{version} has a local tag. Publication was not checked.")
+        else:
+            print(f"{version} is declared, tagged and published.")
         return 0
     for problem in problems:
         print(f"drift: {problem}", file=sys.stderr)
