@@ -27,7 +27,7 @@ import { evidenceFor, eventsFor, fixtures, scenarios } from "@/data/fixtures";
 
 interface Props {
   /**
-   * A scenario named by the URL — `#/playground/<id>`, which is how a scenario
+   * A scenario named by the URL — `/playground/<id>`, which is how a scenario
    * card on the marketing pages opens this already pointed at itself.
    *
    * Matched on `id` rather than `slug`. They are the same string for all but one of
@@ -45,8 +45,9 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * indication that the link they followed was wrong — the same failure the
    * router refuses to make for pages.
    */
-  const wanted = requested ? (scenarios.find((s) => s.id === requested) ?? null) : null;
-  const unresolved = requested !== null && wanted === null;
+  const scenario = requested ? (scenarios.find((s) => s.id === requested) ?? null) : null;
+  const scenarioId = scenario?.id ?? null;
+  const unresolved = requested !== null && scenario === null;
 
   /*
    * Three cases, not two.
@@ -62,21 +63,16 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * Existing, in `scenarios`, is therefore not the same question as replayable,
    * and the second one decides whether there is a wizard at all.
    */
-  const replayable = useMemo(() => {
-    const withRuns = new Set(fixtures.map((f) => f.scenario));
-    return scenarios.filter((s) => withRuns.has(s.id));
-  }, []);
-
-  const [step, setStep] = useState<StepKey>(wanted ? "subject" : "scenario");
-  const [scenarioId, setScenarioId] = useState<string | null>(wanted?.id ?? null);
+  const runnable = useMemo(() => new Set(fixtures.map((f) => f.scenario)), []);
+  const replayable = useMemo(() => scenarios.filter((s) => runnable.has(s.id)), [runnable]);
+  const initialStep = scenario ? "subject" : "scenario";
+  const [step, setStep] = useState<StepKey>(initialStep);
   const [subjectKey, setSubjectKey] = useState<string | null>(null);
   const [expert, setExpert] = useState(false);
   const [ran, setRan] = useState(false);
   const [reached, setReached] = useState<Set<StepKey>>(() =>
-    wanted ? new Set<StepKey>(["scenario", "subject"]) : new Set<StepKey>(["scenario"]),
+    new Set<StepKey>(["scenario", initialStep]),
   );
-
-  const runnable = useMemo(() => new Set(fixtures.map((f) => f.scenario)), []);
 
   /*
    * Where you are, in the address bar.
@@ -104,7 +100,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
     }
   }, []);
 
-  const go = useCallback((next: StepKey) => {
+  function go(next: StepKey, subject = subjectKey) {
     setStep(next);
     setReached((seen) => new Set(seen).add(next));
     /*
@@ -117,11 +113,8 @@ export function Playground({ scenarioId: requested = null }: Props) {
      * page that had half-loaded. The router does this for pages already.
      */
     window.scrollTo({ top: 0 });
-    setSubjectKey((subject) => {
-      writeFragment(subject, next);
-      return subject;
-    });
-  }, [writeFragment]);
+    writeFragment(subject, next);
+  }
 
   /*
    * Read the fragment after mount, never during render.
@@ -140,12 +133,35 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * nothing, and a link that names an agent is not that reader.
    */
   useEffect(() => {
+    // Detail pages have no wizard. Their links always describe that page.
+    if (unresolved || (scenarioId && !runnable.has(scenarioId))) return;
+
     const apply = () => {
       const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
       const subject = params.get("agent");
       const target = params.get("step") as StepKey | null;
 
-      if (!subject || !fixtures.some((f) => f.key === subject)) return;
+      const fixture = fixtures.find((item) => item.key === subject);
+      if (!fixture) {
+        // Leave ordinary document anchors (e.g. the skip link) alone.
+        if (window.location.hash && !params.has("agent")) return;
+        // Back can return to the original URL without any fragment.
+        setSubjectKey(null);
+        setRan(false);
+        setStep(initialStep);
+        setReached(new Set<StepKey>(["scenario", initialStep]));
+        return;
+      }
+
+      // Older links kept the catalog path or the preceding scenario. The
+      // recorded subject identifies the evidence. Load its actual document
+      // so the title, scenario heading and verdict all describe that run.
+      if (fixture.scenario !== scenarioId) {
+        window.location.replace(
+          `/playground/${encodeURIComponent(fixture.scenario)}${window.location.hash}`,
+        );
+        return;
+      }
       const known = steps.some((s) => s.key === target);
       const next: StepKey = known && target ? target : "subject";
 
@@ -166,24 +182,12 @@ export function Playground({ scenarioId: requested = null }: Props) {
     // Back and forward move through the wizard rather than out of it.
     window.addEventListener("popstate", apply);
     return () => window.removeEventListener("popstate", apply);
-  }, []);
+  }, [initialStep, runnable, scenarioId, unresolved]);
 
   const evidence = subjectKey ? evidenceFor(subjectKey) : null;
   const events = subjectKey ? eventsFor(subjectKey) : [];
 
   const onRunDone = useCallback(() => setRan(true), []);
-
-  const restart = useCallback(() => {
-    setScenarioId(null);
-    setSubjectKey(null);
-    setRan(false);
-    setReached(new Set<StepKey>(["scenario"]));
-    setStep("scenario");
-    window.history.pushState(null, "", window.location.pathname);
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  const scenario = scenarioId ? scenarios.find((s) => s.id === scenarioId) : null;
 
   /*
    * A scenario that ships but has nothing recorded against it gets a page about
@@ -194,8 +198,8 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * must run in the same order on every render. Returning earlier would skip
    * them on exactly the seventy-six routes this exists to serve.
    */
-  if (wanted && !replayable.some((s) => s.id === wanted.id)) {
-    return <ScenarioDetail scenario={wanted} replayable={replayable} />;
+  if (scenario && !runnable.has(scenario.id)) {
+    return <ScenarioDetail scenario={scenario} replayable={replayable} />;
   }
 
   /*
@@ -266,13 +270,12 @@ export function Playground({ scenarioId: requested = null }: Props) {
             >
               Run it yourself
             </a>
-            <button
-              type="button"
-              onClick={restart}
+            <a
+              href="/playground"
               className="hit-target inline-flex items-center rounded-row bg-text px-4 text-[13px] font-medium text-bg"
             >
               Start over
-            </button>
+            </a>
           </>
         ),
       };
@@ -332,16 +335,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
                 {scenarios.length} it does are below.
               </p>
             )}
-            <PickScenario
-              selected={scenarioId}
-              runnable={runnable}
-              onPick={(id) => {
-                setScenarioId(id);
-                setSubjectKey(null);
-                setRan(false);
-                go("subject");
-              }}
-            />
+            <PickScenario selected={scenarioId} runnable={runnable} />
           </>
         )}
 
@@ -354,7 +348,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
                 setSubjectKey(key);
                 setRan(false);
                 writeFragment(key, "subject");
-                go("world");
+                go("world", key);
               }}
             />
           ) : (

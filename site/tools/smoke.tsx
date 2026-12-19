@@ -103,7 +103,6 @@ check(
       <PickScenario
         selected={null}
         runnable={new Set(fixtures.map((f) => f.scenario))}
-        onPick={() => {}}
       />,
     ),
   // Every scenario on disk must reach the screen, not just the demoed one.
