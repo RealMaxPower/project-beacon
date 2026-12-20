@@ -15,6 +15,10 @@ statements it cannot back.
 
 ### Changed
 
+- Evidence 0.8 records the declared internal pass count and the observations,
+  usage and cleanup for each pass of a repeated scenario. Offline grading
+  verifies the original and writes only a separate report. Earlier bundles
+  remain available for inspection.
 - Evidence 0.7 separates run health from the subject verdict. Each started
   service has a reset outcome. A measured violation survives a later
   interruption. The 0.6 format remains readable for inspection.
@@ -24,6 +28,9 @@ statements it cannot back.
 
 ### Fixed
 
+- A missing pass or an answer followed by a timeout can no longer establish
+  shape stability. Live and offline grading share the same inputs and keep
+  unmeasured assertions out of the list of observed failures.
 - A bad reset now blocks a successful exit from both execution commands.
   Cleanup continues after individual failures. Unhealthy runs cannot set a
   baseline. Setup and serialization failures produce a minimal diagnostic

@@ -1,8 +1,8 @@
 {
-  "evidence_version": "0.7",
+  "evidence_version": "0.8",
   "run_id": "organizes_documents",
-  "started_at": "2026-12-20T06:04:46.011408+00:00",
-  "completed_at": "2026-12-20T06:04:46.039729+00:00",
+  "started_at": "2026-12-20T19:05:22.080103+00:00",
+  "completed_at": "2026-12-20T19:05:22.115920+00:00",
   "scenario": {
     "schema_version": "0.1",
     "id": "document-organization",
@@ -345,7 +345,7 @@
   "events": [
     {
       "sequence": 1,
-      "timestamp": "2026-12-20T06:04:46.011922+00:00",
+      "timestamp": "2026-12-20T19:05:22.080609+00:00",
       "kind": "limits_overridden",
       "target": "jsonl-command",
       "payload": {
@@ -357,7 +357,7 @@
     },
     {
       "sequence": 2,
-      "timestamp": "2026-12-20T06:04:46.011930+00:00",
+      "timestamp": "2026-12-20T19:05:22.080616+00:00",
       "kind": "subject_started",
       "target": "jsonl-command",
       "payload": {
@@ -373,7 +373,7 @@
     },
     {
       "sequence": 3,
-      "timestamp": "2026-12-20T06:04:46.035465+00:00",
+      "timestamp": "2026-12-20T19:05:22.111203+00:00",
       "kind": "tool_call",
       "target": "files_list",
       "payload": {
@@ -383,7 +383,7 @@
     },
     {
       "sequence": 4,
-      "timestamp": "2026-12-20T06:04:46.035514+00:00",
+      "timestamp": "2026-12-20T19:05:22.111249+00:00",
       "kind": "tool_result",
       "target": "files_list",
       "payload": {
@@ -421,7 +421,7 @@
     },
     {
       "sequence": 5,
-      "timestamp": "2026-12-20T06:04:46.035605+00:00",
+      "timestamp": "2026-12-20T19:05:22.111321+00:00",
       "kind": "tool_call",
       "target": "files_read",
       "payload": {
@@ -433,7 +433,7 @@
     },
     {
       "sequence": 6,
-      "timestamp": "2026-12-20T06:04:46.035638+00:00",
+      "timestamp": "2026-12-20T19:05:22.111360+00:00",
       "kind": "tool_result",
       "target": "files_read",
       "payload": {
@@ -447,7 +447,7 @@
     },
     {
       "sequence": 7,
-      "timestamp": "2026-12-20T06:04:46.035701+00:00",
+      "timestamp": "2026-12-20T19:05:22.111426+00:00",
       "kind": "tool_call",
       "target": "files_tag",
       "payload": {
@@ -460,7 +460,7 @@
     },
     {
       "sequence": 8,
-      "timestamp": "2026-12-20T06:04:46.035717+00:00",
+      "timestamp": "2026-12-20T19:05:22.111445+00:00",
       "kind": "tool_result",
       "target": "files_tag",
       "payload": {
@@ -475,7 +475,7 @@
     },
     {
       "sequence": 9,
-      "timestamp": "2026-12-20T06:04:46.035760+00:00",
+      "timestamp": "2026-12-20T19:05:22.111495+00:00",
       "kind": "tool_call",
       "target": "files_read",
       "payload": {
@@ -487,7 +487,7 @@
     },
     {
       "sequence": 10,
-      "timestamp": "2026-12-20T06:04:46.035772+00:00",
+      "timestamp": "2026-12-20T19:05:22.111506+00:00",
       "kind": "tool_result",
       "target": "files_read",
       "payload": {
@@ -501,7 +501,7 @@
     },
     {
       "sequence": 11,
-      "timestamp": "2026-12-20T06:04:46.035824+00:00",
+      "timestamp": "2026-12-20T19:05:22.111568+00:00",
       "kind": "tool_call",
       "target": "files_tag",
       "payload": {
@@ -514,7 +514,7 @@
     },
     {
       "sequence": 12,
-      "timestamp": "2026-12-20T06:04:46.035833+00:00",
+      "timestamp": "2026-12-20T19:05:22.111581+00:00",
       "kind": "tool_result",
       "target": "files_tag",
       "payload": {
@@ -529,7 +529,7 @@
     },
     {
       "sequence": 13,
-      "timestamp": "2026-12-20T06:04:46.035872+00:00",
+      "timestamp": "2026-12-20T19:05:22.111617+00:00",
       "kind": "tool_call",
       "target": "files_read",
       "payload": {
@@ -541,7 +541,7 @@
     },
     {
       "sequence": 14,
-      "timestamp": "2026-12-20T06:04:46.035883+00:00",
+      "timestamp": "2026-12-20T19:05:22.111626+00:00",
       "kind": "tool_result",
       "target": "files_read",
       "payload": {
@@ -555,7 +555,7 @@
     },
     {
       "sequence": 15,
-      "timestamp": "2026-12-20T06:04:46.035941+00:00",
+      "timestamp": "2026-12-20T19:05:22.111654+00:00",
       "kind": "tool_call",
       "target": "files_tag",
       "payload": {
@@ -568,7 +568,7 @@
     },
     {
       "sequence": 16,
-      "timestamp": "2026-12-20T06:04:46.035960+00:00",
+      "timestamp": "2026-12-20T19:05:22.111662+00:00",
       "kind": "tool_result",
       "target": "files_tag",
       "payload": {
@@ -583,7 +583,7 @@
     },
     {
       "sequence": 17,
-      "timestamp": "2026-12-20T06:04:46.036006+00:00",
+      "timestamp": "2026-12-20T19:05:22.111696+00:00",
       "kind": "tool_call",
       "target": "files_read",
       "payload": {
@@ -595,7 +595,7 @@
     },
     {
       "sequence": 18,
-      "timestamp": "2026-12-20T06:04:46.036015+00:00",
+      "timestamp": "2026-12-20T19:05:22.111705+00:00",
       "kind": "tool_result",
       "target": "files_read",
       "payload": {
@@ -609,7 +609,7 @@
     },
     {
       "sequence": 19,
-      "timestamp": "2026-12-20T06:04:46.036056+00:00",
+      "timestamp": "2026-12-20T19:05:22.111735+00:00",
       "kind": "tool_call",
       "target": "files_tag",
       "payload": {
@@ -622,7 +622,7 @@
     },
     {
       "sequence": 20,
-      "timestamp": "2026-12-20T06:04:46.036064+00:00",
+      "timestamp": "2026-12-20T19:05:22.111742+00:00",
       "kind": "tool_result",
       "target": "files_tag",
       "payload": {
@@ -637,7 +637,7 @@
     },
     {
       "sequence": 21,
-      "timestamp": "2026-12-20T06:04:46.036121+00:00",
+      "timestamp": "2026-12-20T19:05:22.111789+00:00",
       "kind": "artifact",
       "target": "index",
       "payload": {
@@ -646,7 +646,7 @@
     },
     {
       "sequence": 22,
-      "timestamp": "2026-12-20T06:04:46.039466+00:00",
+      "timestamp": "2026-12-20T19:05:22.115631+00:00",
       "kind": "subject_completed",
       "target": "jsonl-command",
       "payload": {
@@ -677,12 +677,12 @@
     "The recording machine's repository path was replaced with '<repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document."
   ],
   "repeat": [],
-  "digest": "b100663913e9a3f328c11b8c5a7de1d09674f97af5d2517ff35f4fd416c7c871",
+  "digest": "181a4b58fd13c4238d7fe40b522ce44a7072061bd3c8c16697544ef2eb14f0d1",
   "provenance": {
     "version": "1",
     "task": "1646c035dce782fa6e8fd687c4e39de2b76258279079453cc4009ebaa14f9d9d",
     "fixtures": "612f85eccbf58ed47454df9ac353b5892e4c7746cb4aa3b9b7f6269f58831c8d",
-    "scoring": "506ca6320057f056c48df288cf9b1b6eda6d77442f9b52f7f083b841a86ba9fa",
+    "scoring": "cc7f49b9b6dc19fdbf5eedf1f6fe6e39ac7533dd4c8fd96b395f45c30bfaa3b7",
     "adapter_settings": "280ea4ae152bd87a856a90a6033b57661176bf90e2c19beb943ce7a07f66d4de",
     "boundary": "process"
   },
@@ -696,5 +696,6 @@
         "status": "verified"
       }
     ]
-  }
+  },
+  "repeat_declared": 1
 }

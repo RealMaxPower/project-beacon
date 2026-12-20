@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://beaconlab.dev/schemas/evidence-0.7.json",
+  "$id": "https://beaconlab.dev/schemas/evidence-0.8.json",
   "title": "Project Beacon Evidence",
   "type": "object",
   "additionalProperties": false,
@@ -8,10 +8,10 @@
     "evidence_version", "run_id", "started_at", "completed_at", "scenario",
     "subject", "result", "assertions", "state", "state_diff", "events",
     "artifacts", "reset_verified", "limitations", "digest", "usage", "repeat",
-    "provenance", "health"
+    "provenance", "health", "repeat_declared"
   ],
   "properties": {
-    "evidence_version": {"const": "0.7"},
+    "evidence_version": {"const": "0.8"},
     "run_id": {"type": "string", "minLength": 1},
     "started_at": {"type": "string", "format": "date-time"},
     "completed_at": {"type": "string", "format": "date-time"},
@@ -199,13 +199,23 @@
       },
       "additionalProperties": false
     },
+    "repeat_declared": {"type": "integer", "minimum": 1, "maximum": 3},
     "repeat": {
       "type": "array",
+      "maxItems": 3,
       "items": {
         "type": "object",
-        "required": ["pass", "artifacts", "after", "subject"],
+        "required": ["pass", "before", "after", "artifacts", "subject", "events", "usage", "resets", "issues"],
         "properties": {
-          "pass": {"type": "integer", "minimum": 2},
+          "pass": {"type": "integer", "minimum": 1, "maximum": 3},
+          "before": {"type": "object"},
+          "events": {"$ref": "#/properties/events"},
+          "usage": {"$ref": "#/properties/usage"},
+          "resets": {"$ref": "#/properties/health/properties/resets"},
+          "issues": {
+            "type": "array", "uniqueItems": true,
+            "items": {"enum": ["setup", "execution", "missing_artifact", "snapshot", "reset", "subject_metadata", "events", "not_run"]}
+          },
           "artifacts": {"type": "object"},
           "after": {"type": "object"},
           "subject": {

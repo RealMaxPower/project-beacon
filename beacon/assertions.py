@@ -658,28 +658,21 @@ def _unchanged(spec: Any, root: dict[str, Any], events: tuple) -> Outcome:
 def _same_shape_across_runs(spec: Any, root: dict[str, Any], events: tuple) -> Outcome:
     path = _require_path(spec)
     passes = root.get("repeat") or []
-    if not passes:
-        # The scenario declared no second pass, or every later pass failed to
-        # run. Either way there is nothing to compare, and saying so is the
-        # honest answer — a comparison against one sample would pass every
-        # time and mean nothing.
-        raise EvaluationError(
-            "no repeat pass to compare against, so shape stability was not measured"
+    expected = root.get("repeat_declared")
+    if (
+        type(expected) is not int
+        or expected not in (2, 3)
+        or len(passes) != expected - 1
+        or any(
+            type(row.get("pass")) is not int or row["pass"] != index
+            for index, row in enumerate(passes, 2)
         )
-
-    # Total loss was handled; partial loss was not. A pass that died was dropped
-    # from the list and the survivors were treated as the complete set, so a
-    # scenario declaring three passes whose second one crashed compared one
-    # sample and reported that the shape "held across every pass". Stability
-    # measured over the runs that happened to survive is a different and much
-    # weaker claim than the one being made.
-    expected = int(root.get("repeat_declared") or 0)
-    if expected and len(passes) != expected - 1:
-        raise EvaluationError(
-            f"{expected - 1 - len(passes)} of {expected - 1} later pass(es) did "
-            f"not run, so stability was measured over an incomplete set and is "
-            f"reported as unmeasured rather than as holding"
-        )
+    ):
+        raise EvaluationError("shape comparison needs every declared pass in order")
+    # Do this before comparing any pair. An artifact can arrive before a
+    # timeout, and a differing survivor cannot prove a complete comparison.
+    if any(row.get("subject", {}).get("status") != "completed" for row in (root, *passes)):
+        raise EvaluationError("shape comparison needs a completed answer on every pass")
     first = _shape(get_path(root, path))
     later = [
         {"pass": entry.get("pass"), "shape": _shape(get_path(entry, path))}

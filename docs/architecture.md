@@ -168,10 +168,41 @@ Evidence contains:
 - Explicit limitations.
 - A digest over the complete unsigned evidence document.
 
-The current `evidence_version` is `0.7`. The wheel includes the same
+The current `evidence_version` is `0.8`. The wheel includes the same
 `schemas/evidence.schema.json` used by the source checkout. The scoring
-revision is also 0.7. A measured prohibition violation can now determine
+revision is also 0.8. A measured prohibition violation can determine
 the result even if the subject subsequently times out.
+
+### Internal passes and offline grading
+
+The scenario's `repeat` controls how many passes make up one trial.
+The CLI's `--repeat` starts independent trials, each with a separate
+directory, verdict and usage total. A scenario with three passes and
+`--repeat 2` produces two bundles with three passes each.
+
+Each bundle records `repeat_declared`. Single-pass trials keep their
+observations at the top level and leave `repeat` empty. For a repeated
+scenario, `repeat` includes all passes in order, starting at one. Each row
+records the execution status, artifacts, before and after state, events,
+usage, issues and resets. An interrupted trial marks unstarted slots
+`not_run`. A diagnostic omits the observations and cannot be regraded.
+
+Ordinary assertions still read the first pass's observations. Top-level
+`usage` sums calls, time and reported token counts across passes and takes
+the maximum call duration. Budgets apply per pass. A shape comparison
+requires a completed answer at the requested path on every pass. Losing
+an observation leaves that assertion unmeasured. A failed reset blocks a
+healthy gate even if all observations support the subject's verdict.
+
+Run `python3 conformance/regrade.py TRIALS --scenario SCENARIO --report NEW_FILE`
+to apply revised assertions to stored bundles. The command verifies each
+digest and checks task and fixture identity where recorded. It leaves
+original files and any signatures untouched. The report uses row numbers
+in sorted path order and excludes agent names, paths and answers. Only
+measured failures count as failures. An unreadable, redacted, historical
+or incompatible record is marked insufficient. The command exits 2 for
+unsupported inputs or output errors, 1 for an unhealthy or incomplete
+replay, and 0 for completed healthy grading, including measured failures.
 
 ### Run health
 
@@ -217,6 +248,7 @@ before inserting any defaults. Whitespace and key order do not matter.
 | Unreadable, over limit, malformed, missing or invalid digest | 2 | Excluded as invalid |
 
 An unsigned digest establishes internal consistency. Anyone can recompute it.
+Bundles through 0.7 lack a complete internal pass inventory.
 Bundles through 0.6 have no run health record. The 0.6 reader still checks
 the full provenance format. Keep historical originals unchanged. Rerun the scenario with the current
 runner to start comparable history. Copying fields into an older record
@@ -228,7 +260,9 @@ keep their existing separate format.
 The `provenance` object has version 1. Before execution, Beacon compares
 the task (including tools, limits and repeat count), fixtures and assertions
 against the public examples distributed under `scenarios/`. Each matching
-component gets a SHA-256 fingerprint of the public reference. The scoring
+component gets a SHA-256 fingerprint of the public reference. A freshly
+generated grounding scenario can also identify the public sample report
+shipped with the scaffold. Editing the fixture removes that match. The scoring
 fingerprint also includes the rule revision. Metadata such as author names
 is excluded. Keep private scenarios outside the public example directory.
 

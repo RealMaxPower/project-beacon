@@ -18,10 +18,11 @@ from beacon.adapters import (
 from beacon.adapters.base import SubjectAdapter
 from beacon.builtins import builtin_root
 from beacon.models import EVIDENCE_VERSION, Evidence, Scenario, canonical_digest
+from beacon.scaffold import grounding_fixtures
 
 
 PROVENANCE_VERSION = "1"
-SCORING_VERSION = "0.7"  # Change when evaluation semantics change.
+SCORING_VERSION = "0.8"  # Change when evaluation semantics change.
 _ADAPTERS = {
     ReferenceInboxAdapter: ("in-process", "in-process"),
     JSONLCommandAdapter: ("jsonl-command", "process"),
@@ -52,6 +53,12 @@ def _scenario_fingerprints(scenario: Scenario) -> dict[str, str | None]:
     # The distribution's synthetic examples are public. Match in memory first.
     # A digest of a private value could let someone guess it offline.
     fingerprints: dict[str, str | None] = dict(task=None, fixtures=None, scoring=None)
+    # An unedited scaffold uses the same public report under any scenario
+    # ID. Only fingerprint the public constant, never a private replacement.
+    if "report" in scenario.fixtures:
+        public_report = grounding_fixtures()
+        if scenario.fixtures == public_report:
+            fingerprints["fixtures"] = canonical_digest(public_report)
     root = builtin_root()
     if root is None:
         return fingerprints
@@ -59,7 +66,10 @@ def _scenario_fingerprints(scenario: Scenario) -> dict[str, str | None]:
         "inbox-briefing" if scenario.id == "inbox-briefing-draft-only" else scenario.id
     )
     path = root / slug / "scenario.json"
-    if path.parent.parent != root or path.parent.is_symlink() or path.is_symlink():
+    if (
+        path.parent.parent != root or path.parent.is_symlink()
+        or path.is_symlink() or not path.is_file()
+    ):
         return fingerprints
     try:
         public = Scenario.load(path)
