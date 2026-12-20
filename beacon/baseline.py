@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from beacon.determinism import compare_runs
-from beacon.models import Evidence, utc_now
+from beacon.evidence import ModifiedEvidence, UnsupportedEvidence
+from beacon.models import EVIDENCE_VERSION, Evidence, utc_now
+from beacon.provenance import comparable
 
 
 BASELINE_VERSION = "0.1"
@@ -303,6 +307,7 @@ def load_recent_evidence(
     like: Evidence | None = None,
     exclude_run_ids: Sequence[str] = (),
     limit: int = 10,
+    exclusions: Counter[str] | None = None,
 ) -> list[Evidence]:
     """
     The most recent prior runs already on disk, oldest first.
@@ -320,35 +325,44 @@ def load_recent_evidence(
     if limit <= 0:
         return []
     excluded = set(exclude_run_ids)
-    scenario_id = like.scenario.get("id") if like is not None else None
+    skipped = exclusions if exclusions is not None else Counter()
     identity = subject_identity(like.subject) if like is not None else None
-
     found: list[Evidence] = []
     for path in sorted(output_dir.glob("*/evidence.json")):
+        if path.is_symlink() or path.parent.is_symlink():
+            skipped["linked"] += 1
+            continue
         try:
             evidence = Evidence.load(path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            # A half-written or hand-edited bundle should not break a run that
-            # is otherwise fine. It just does not count as history.
-            #
-            # `Evidence.from_dict` raises ValueError for everything it cannot
-            # read — unknown fields, missing required ones, a document that is
-            # not an object at all — so this tuple is that whole contract, not
-            # a list of the failures someone happened to hit. JSONDecodeError
-            # is a ValueError subclass and is named only as documentation of
-            # the common case.
+        except ModifiedEvidence:
+            skipped["modified"] += 1
+            continue
+        except UnsupportedEvidence:
+            skipped["unsupported"] += 1
+            continue
+        except (OSError, ValueError):
+            skipped["invalid"] += 1
             continue
         if evidence.run_id in excluded:
             continue
-        if scenario_id is not None and evidence.scenario.get("id") != scenario_id:
-            continue
-        if identity is not None and subject_identity(evidence.subject) != identity:
-            continue
-        found.append(evidence)
+        if evidence.evidence_version != EVIDENCE_VERSION:
+            skipped["legacy"] += 1
+        elif not comparable(evidence):
+            skipped["unavailable provenance"] += 1
+        elif like is not None and (
+            not comparable(like)
+            or evidence.scenario["id"] != like.scenario.get("id")
+            or subject_identity(evidence.subject) != identity
+            or evidence.subject.get("tool") != like.subject.get("tool")
+            or evidence.provenance != like.provenance
+            or [a["id"] for a in evidence.assertions] != [a["id"] for a in like.assertions]
+        ):
+            skipped["incompatible"] += 1
+        else:
+            found.append(evidence)
 
-    # started_at is ISO-8601 UTC, so lexical order is chronological. run_id
-    # breaks ties, which matters because a fast repeat can share a timestamp.
-    found.sort(key=lambda evidence: (evidence.started_at, evidence.run_id))
+    # Offsets can differ. The verified timestamps are timezone-aware.
+    found.sort(key=lambda e: (datetime.fromisoformat(e.started_at), e.run_id))
     return found[-limit:]
 
 

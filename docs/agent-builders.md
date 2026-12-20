@@ -121,16 +121,21 @@ If nobody has blessed a version yet, `--baseline-recent` asks the other
 question — is this worse than yesterday — with no file to maintain:
 
 ```bash
-python3 -m beacon run scenario.json --adapter a2a --agent-url ... \
+python3 -m beacon run inbox-briefing --adapter reference \
   --repeat 10 --baseline-recent 20
 ```
 
-It reads the last 20 runs of the same scenario and the same subject out of
-the output directory, and says so when there are none yet rather than
-printing a clean bill of health. Runs of a different scenario, or of a
-different agent sharing the directory, are skipped — a subject is identified
-by its endpoint or command line, not by the adapter's name, because every
-A2A subject reports the same id.
+This selects up to 20 earlier verified runs for the same scenario and
+subject. Beacon matches the endpoint or portable command, the MCP tool if
+present, the task, fixture, scoring rules, effective settings and execution
+boundary. It reports exclusion counts and says when no comparison was
+possible. A run can still pass its own checks in that case.
+
+Older bundles and private inputs with unavailable fingerprints are excluded.
+For a fresh history, run the same shipped scenario and configuration again.
+See [comparison inputs](architecture.md#comparison-inputs) for the privacy
+limits and [reading and migration](architecture.md#reading-and-migration)
+for verification exit codes.
 
 ### A drop is not automatically a regression
 

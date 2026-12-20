@@ -1,11 +1,190 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from beacon.models import Evidence
+from beacon.models import (
+    EVIDENCE_VERSION,
+    REQUIRED_EVIDENCE_FIELDS,
+    Evidence,
+    canonical_digest,
+)
+from beacon.outputschema import validate_output
+from beacon.provenance import PROVENANCE_VERSION
+
+
+MAX_EVIDENCE_BYTES = 8 * 1024 * 1024
+MAX_EVIDENCE_DEPTH = 96  # Room for a depth-bounded artifact and its wrappers.
+MAX_EVIDENCE_VALUES = 200_000
+LEGACY_VERSIONS = {"0.1", "0.2", "0.3", "0.4", "0.5"}
+
+
+class ModifiedEvidence(ValueError):
+    """The published document and the recorded digest disagree."""
+
+
+class UnsupportedEvidence(ValueError):
+    """A format or extension this build cannot interpret."""
+
+    def __init__(self, digest: str):
+        super().__init__("unsupported evidence version or fields")
+        self.digest = digest
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def _check_bounds(
+    value: Any, depth: int = 0, remaining: int = MAX_EVIDENCE_VALUES
+) -> int:
+    if depth > MAX_EVIDENCE_DEPTH or remaining <= 0:
+        raise ValueError("evidence exceeds structural limits")
+    remaining -= 1
+    if isinstance(value, (list, dict)):
+        for child in value.values() if isinstance(value, dict) else value:
+            remaining = _check_bounds(child, depth + 1, remaining)
+    elif isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("non-finite number")
+    return remaining
+
+
+def read_evidence(path: str | Path) -> Evidence:
+    """Check exactly what was published, including fields we cannot interpret."""
+    source = Path(path)
+    if not source.is_file():
+        raise ValueError("expected a regular evidence file")
+    with source.open("rb") as stream:
+        raw = stream.read(MAX_EVIDENCE_BYTES + 1)
+    if len(raw) > MAX_EVIDENCE_BYTES:
+        raise ValueError("evidence exceeds the byte limit")
+    try:
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+        _check_bounds(document)
+    except (ValueError, RecursionError, OverflowError) as exc:
+        raise ValueError("invalid or over-limit evidence JSON") from exc
+    if not isinstance(document, dict):
+        raise ValueError("not an evidence bundle: expected a JSON object")
+    digest = document.get("digest")
+    if not isinstance(digest, str) or not digest:
+        raise ValueError("missing digest, nothing to verify")
+    if not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("invalid digest format")
+    try:
+        computed = canonical_digest(dict(document, digest=""))
+    except (ValueError, RecursionError, OverflowError) as exc:
+        raise ValueError("cannot encode the evidence document") from exc
+    if computed != digest:
+        raise ModifiedEvidence("the bundle does not match its own digest")
+    return Evidence.from_dict(document)
+
+
+@cache
+def _schema() -> dict[str, Any]:
+    package = Path(__file__).resolve().parent
+    installed = package / "builtin_schemas" / "evidence.schema.json"
+    source = package.parent / "schemas" / "evidence.schema.json"
+    return json.loads((installed if installed.is_file() else source).read_bytes())
+
+
+def _legacy_schema() -> dict[str, Any]:
+    """Older formats can lack whole sections or measured flags. Inspection only."""
+    props = _schema()["properties"]
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": REQUIRED_EVIDENCE_FIELDS,
+        "properties": {
+            **{
+                k: {"type": v["type"]}
+                for k, v in props.items()
+                if "type" in v and k != "provenance"
+            },
+            "evidence_version": {"type": "string"},
+            "result": props["result"],
+            "run_id": props["run_id"],
+            "limitations": props["limitations"],
+            "events": {"type": "array", "items": {"type": "object"}},
+            "repeat": {"type": "array", "items": {"type": "object"}},
+            "assertions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["id", "passed"],
+                    "properties": props["assertions"]["items"]["properties"],
+                },
+            },
+        },
+    }
+
+
+def _timestamp(value: str) -> datetime:
+    # Do not echo hostile document content in an exception or CLI diagnostic.
+    if not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:[.][0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})",
+        value,
+    ):
+        raise ValueError("expected a timestamp with a time zone")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError("invalid evidence timestamp") from None
+    return parsed
+
+
+def validate_document(value: dict[str, Any]) -> None:
+    """Validate structure without filling in any missing fields or coercing types."""
+    if not isinstance(value, dict):
+        raise ValueError("evidence must be a JSON object")
+    if "provenance" in value and "evidence_version" not in value:
+        raise ValueError("missing evidence_version")
+    version = value.get("evidence_version", "0.1")
+    if not isinstance(version, str) or not version:
+        raise ValueError("invalid evidence_version")
+    if version != EVIDENCE_VERSION and version not in LEGACY_VERSIONS:
+        raise UnsupportedEvidence(value.get("digest", ""))
+    for name in REQUIRED_EVIDENCE_FIELDS:
+        if name not in value:
+            raise ValueError(f"evidence is missing required field: {name}")
+
+    legacy = version in LEGACY_VERSIONS
+    if not legacy:
+        provenance = value.get("provenance")
+        if isinstance(provenance, dict):
+            revision = provenance.get("version")
+            if (
+                isinstance(revision, str)
+                and revision
+                and revision != PROVENANCE_VERSION
+            ):
+                raise UnsupportedEvidence(value.get("digest", ""))
+    errors = validate_output(value, _legacy_schema() if legacy else _schema())
+    if errors:
+        if all(error.message == "is not an accepted property" for error in errors):
+            raise UnsupportedEvidence(value.get("digest", ""))
+        raise ValueError("invalid evidence fields")
+    if legacy:
+        return
+    if value["run_id"].strip() != value["run_id"] or not value["run_id"]:
+        raise ValueError("invalid run identifier")
+    _timestamp(value["started_at"])
+    _timestamp(value["completed_at"])
+    for event in value["events"]:
+        _timestamp(event["timestamp"])
+    ids = [item["id"] for item in value["assertions"]]
+    if len(set(ids)) != len(ids):
+        raise ValueError("duplicate assertion id")
+    if len(value["state_diff"]["changes"]) != value["state_diff"]["change_count"]:
+        raise ValueError("inconsistent change count")
 
 
 def write_evidence(evidence: Evidence, run_dir: Path) -> tuple[Path, Path]:

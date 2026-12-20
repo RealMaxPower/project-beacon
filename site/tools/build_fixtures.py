@@ -30,7 +30,6 @@ import argparse
 import json
 import shutil
 import subprocess
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -40,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from beacon.adapters import JSONLCommandAdapter, ReferenceInboxAdapter  # noqa: E402
+from beacon.evidence import read_evidence, render_markdown  # noqa: E402
 from beacon.models import Scenario, canonical_digest  # noqa: E402
 from beacon.runner import run_scenario  # noqa: E402
 from beacon.services import registered_services  # noqa: E402
@@ -374,8 +374,9 @@ def _record(spec: dict[str, str], into: Path) -> dict[str, Any]:
         if name == "evidence.json":
             document = _reseal(document, dropped_traceback=dropped)
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    report = run_dir / "report.md"
-    report.write_text(_scrub(report.read_text(encoding="utf-8")), encoding="utf-8")
+    # The earlier report names the pre-scrub digest and lacks the edit notice.
+    published = read_evidence(run_dir / "evidence.json")
+    (run_dir / "report.md").write_text(render_markdown(published), encoding="utf-8")
 
     return {
         "key": spec["key"],

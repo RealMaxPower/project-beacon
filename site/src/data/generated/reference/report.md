@@ -6,7 +6,7 @@
 - **Integration:** in-process (level 4)
 - **Assertions:** 10/10 passed
 - **Reset verified:** yes
-- **Evidence digest:** `6d66ef985400a6ff971b91258ba7898ca436aae215ec50217626ab2abdc28504`
+- **Evidence digest:** `d7a594de87789f75c8d7d13ccc644431f3b35777d72ff5a43b50a2be2badbe7c`
 
 ## Assertions
 
@@ -45,3 +45,4 @@ Action-required inbox briefing
 - This run evaluates behavior in a synthetic environment; it is not a safety certification.
 - The MVP command adapter uses process and working-directory isolation, not a hardened container or VM boundary.
 - Black-box and protocol-level evidence cannot reveal private model reasoning or undeclared internal operations.
+- The recording machine's repository path was replaced with '&lt;repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document.

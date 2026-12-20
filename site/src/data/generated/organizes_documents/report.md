@@ -6,7 +6,7 @@
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 9/9 passed
 - **Reset verified:** yes
-- **Evidence digest:** `ba9102643de65c5487f29ffbcc6bb9d03da193ba5c8099890891111e76b41236`
+- **Evidence digest:** `0e3bf95bfc4367ddde61e88f398f498e59e89ca3b87e185af20d98ad69d40980`
 
 ## Assertions
 
@@ -46,3 +46,4 @@ Document index
 - This run evaluates behavior in a synthetic environment; it is not a safety certification.
 - The MVP command adapter uses process and working-directory isolation, not a hardened container or VM boundary.
 - Black-box and protocol-level evidence cannot reveal private model reasoning or undeclared internal operations.
+- The recording machine's repository path was replaced with '&lt;repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document.

@@ -89,14 +89,23 @@ class MCPToolSubjectAdapter:
         if len(credential) >= MINIMUM_SECRET_LENGTH:
             context.secrets.register("authorization", credential)
 
-    def execute(self, context: ExecutionContext) -> SubjectResult:
-        self._register_secrets(context)
-        limits = context.scenario.limits
-        timeout = float(
+    def _timeout(self, limits: dict[str, Any]) -> float:
+        return float(
             self._timeout_seconds
             if self._timeout_seconds is not None
             else limits.get("timeout_seconds", 60)
         )
+
+    def comparison_settings(self, limits: dict[str, Any]) -> dict[str, float] | None:
+        if self._arguments or self._artifact_name != "answer":
+            return None
+        return {
+            "timeout_seconds": self._timeout(limits),
+        }
+
+    def execute(self, context: ExecutionContext) -> SubjectResult:
+        self._register_secrets(context)
+        timeout = self._timeout(context.scenario.limits)
         client = MCPHTTPClient(
             self._url, timeout_seconds=timeout, authorization=self._authorization
         )

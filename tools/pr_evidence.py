@@ -10,19 +10,19 @@ from pathlib import Path
 
 def reconcile(folder: Path, expected: dict[str, tuple[str, str]]) -> dict:
     from beacon.evaluation import evaluate_all, resolve_result
-    from beacon.models import Event, Evidence, Scenario, canonical_digest
+    from beacon.models import EVIDENCE_VERSION, Event, Evidence, Scenario, canonical_digest
 
     files = set(folder.rglob("evidence.json"))
     if not expected or files != {folder / name / "evidence.json" for name in expected}:
         raise ValueError("bundle inventory")
     verdicts, statuses, flags = Counter(), Counter(), Counter()
     for name, (path, verdict) in expected.items():
-        data = json.loads((folder / name / "evidence.json").read_bytes())
+        data = Evidence.load(folder / name / "evidence.json").to_dict()
         scenario = Scenario.load(Path(path))
-        Evidence.from_dict(data)
         state = data["state"]
         if (
-            data["run_id"] != name
+            data["evidence_version"] != EVIDENCE_VERSION
+            or data["run_id"] != name
             or data["scenario"]["id"] != scenario.id
             or data["result"] != verdict
             or data["reset_verified"] is not True

@@ -64,11 +64,13 @@ packages = [
   "beacon.protocols",
   "beacon.services",
   "beacon.builtin_scenarios",
+  "beacon.builtin_schemas",
   "beacon.builtin_taxonomy",
 ]
 
 [tool.setuptools.package-dir]
 "beacon.builtin_scenarios" = "scenarios"
+"beacon.builtin_schemas" = "schemas"
 "beacon.builtin_taxonomy" = "taxonomy"
 
 [tool.setuptools.package-data]
@@ -79,6 +81,7 @@ packages = [
 # downstream could see them.
 "beacon" = ["py.typed"]
 "beacon.builtin_scenarios" = ["*/scenario.json"]
+"beacon.builtin_schemas" = ["evidence.schema.json"]
 "beacon.builtin_taxonomy" = ["*.json"]
 
 

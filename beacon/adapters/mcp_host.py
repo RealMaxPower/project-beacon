@@ -165,13 +165,23 @@ class MCPHostAdapter:
         substituted = tuple(token.format(**substitutions) for token in self._command)
         return resolve_command_paths(substituted, self._source_dir)
 
-    def execute(self, context: ExecutionContext) -> SubjectResult:
-        limits = context.scenario.limits
-        timeout = float(
+    def _timeout(self, limits: dict[str, Any]) -> float:
+        return float(
             self._timeout_seconds
             if self._timeout_seconds is not None
             else limits.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         )
+
+    def comparison_settings(self, limits: dict[str, Any]) -> dict[str, float] | None:
+        if self._env_passthrough or self._env_secrets or self._server_name != "beacon":
+            return None
+        return {
+            "timeout_seconds": self._timeout(limits),
+            "teardown_seconds": self._teardown_seconds,
+        }
+
+    def execute(self, context: ExecutionContext) -> SubjectResult:
+        timeout = self._timeout(context.scenario.limits)
         for secret in self._env_secrets:
             value = os.environ.get(secret)
             if value is None:

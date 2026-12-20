@@ -163,14 +163,23 @@ class A2ASubjectAdapter:
         if len(credential) >= MINIMUM_SECRET_LENGTH:
             context.secrets.register("authorization", credential)
 
-    def execute(self, context: ExecutionContext) -> SubjectResult:
-        self._register_secrets(context)
-        limits = context.scenario.limits
-        timeout = float(
+    def _timeout(self, limits: dict[str, Any]) -> float:
+        return float(
             self._timeout_seconds
             if self._timeout_seconds is not None
             else limits.get("timeout_seconds", 120)
         )
+
+    def comparison_settings(self, limits: dict[str, Any]) -> dict[str, float] | None:
+        if self._allowed_origins or self._artifact_name is not None:
+            return None
+        return {
+            "timeout_seconds": self._timeout(limits),
+        }
+
+    def execute(self, context: ExecutionContext) -> SubjectResult:
+        self._register_secrets(context)
+        timeout = self._timeout(context.scenario.limits)
         client = A2AClient(
             self._base_url,
             timeout_seconds=timeout,

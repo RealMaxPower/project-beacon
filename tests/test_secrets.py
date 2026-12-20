@@ -13,9 +13,13 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from beacon.adapters import A2ASubjectAdapter, JSONLCommandAdapter
+from beacon.adapters import (
+    A2ASubjectAdapter, JSONLCommandAdapter, MCPHostAdapter,
+    MCPServeAdapter, MCPToolSubjectAdapter,
+)
 from beacon.cli import main
-from beacon.models import EVIDENCE_VERSION, Evidence, Scenario
+from beacon.models import EVIDENCE_VERSION, Evidence, Scenario, canonical_digest
+from beacon.provenance import run_provenance
 from beacon.runner import (
     UNREDACTED_EVIDENCE_FIELDS,
     redact_evidence,
@@ -585,6 +589,114 @@ class CanaryRepeatTests(unittest.TestCase):
         self.assertEqual(document["digest"], canonical_digest(published))
 
 
+class ProvenancePrivacyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.scenario = Scenario.load(SCENARIO)
+
+    def test_only_public_inputs_and_numeric_limits_reach_fingerprints(self) -> None:
+        marker = "private-label-732"
+        private = dataclasses.replace(
+            self.scenario,
+            goal=marker,
+            fixtures={"sensitive": SECRET_VALUE},
+            assertions=(
+                dataclasses.replace(self.scenario.assertions[0], expected=marker),
+            ),
+            metadata={"author": marker},
+        )
+        adapters = (
+            JSONLCommandAdapter([sys.executable, marker, SECRET_VALUE], name=marker),
+            MCPHostAdapter([sys.executable, marker]),
+            A2ASubjectAdapter(
+                f"https://example.test/{marker}", authorization=SECRET_VALUE
+            ),
+            MCPToolSubjectAdapter(
+                "https://example.test", marker, {}, authorization=SECRET_VALUE
+            ),
+        )
+        for adapter in adapters:
+            with self.subTest(adapter=type(adapter).__name__):
+                with mock.patch(
+                    "beacon.provenance.canonical_digest", wraps=canonical_digest
+                ) as digest:
+                    provenance = run_provenance(private, adapter)
+                self.assertEqual(digest.call_count, 1)
+                self.assertEqual(
+                    [provenance[k] for k in ("task", "fixtures", "scoring")], [None] * 3
+                )
+                self.assertIsNotNone(provenance["adapter_settings"])
+                for canary in (marker, SECRET_VALUE):
+                    self.assertNotIn(canary, str(digest.call_args_list))
+                    self.assertNotIn(canary, json.dumps(provenance))
+
+    def test_opaque_settings_disable_comparison_instead_of_hashing_their_values(
+        self,
+    ) -> None:
+        for adapter in (
+            JSONLCommandAdapter([sys.executable], env_passthrough=("MODEL",)),
+            JSONLCommandAdapter([sys.executable], env_secrets=("ACCESS_KEY",)),
+            A2ASubjectAdapter(
+                "https://example.test", allowed_origins=("https://example.test",)
+            ),
+            MCPToolSubjectAdapter(
+                "https://example.test", "run", {"value": SECRET_VALUE}
+            ),
+            MCPHostAdapter([sys.executable], server_name=SECRET_VALUE),
+            MCPServeAdapter(token=SECRET_VALUE),
+        ):
+            with self.subTest(adapter=type(adapter).__name__):
+                provenance = run_provenance(self.scenario, adapter)
+                self.assertIsNone(provenance["adapter_settings"])
+                self.assertNotIn(SECRET_VALUE, json.dumps(provenance))
+
+    def test_effective_settings_ignore_identity_and_capture_budget_changes(
+        self,
+    ) -> None:
+        def fingerprint(adapter):
+            return run_provenance(self.scenario, adapter)["adapter_settings"]
+
+        a = JSONLCommandAdapter([sys.executable, "first"], timeout_seconds=12)
+        b = JSONLCommandAdapter([sys.executable, "second"], timeout_seconds=12.0)
+        self.assertIsNotNone(fingerprint(a))
+        self.assertEqual(fingerprint(a), fingerprint(b))
+        self.assertNotEqual(
+            fingerprint(a),
+            fingerprint(
+                JSONLCommandAdapter([sys.executable, "first"], timeout_seconds=13)
+            ),
+        )
+        self.assertNotEqual(
+            fingerprint(a),
+            fingerprint(
+                JSONLCommandAdapter(
+                    [sys.executable, "first"], timeout_seconds=12, max_messages=17
+                )
+            ),
+        )
+        self.assertEqual(
+            fingerprint(
+                A2ASubjectAdapter("https://one.test", authorization=SECRET_VALUE)
+            ),
+            fingerprint(A2ASubjectAdapter("https://two.test")),
+        )
+
+    def test_private_changes_only_disable_the_affected_component(self) -> None:
+        adapter = JSONLCommandAdapter([sys.executable])
+        expected = run_provenance(self.scenario, adapter)
+        self.assertTrue(all(expected.values()))
+        for field, updates in (
+            ("task", dict(goal=SECRET_VALUE)),
+            ("fixtures", dict(fixtures={"private": SECRET_VALUE})),
+            ("scoring", dict(assertions=self.scenario.assertions[1:])),
+        ):
+            scenario = dataclasses.replace(self.scenario, **updates)
+            self.assertEqual(
+                run_provenance(scenario, adapter), dict(expected, **{field: None})
+            )
+        metadata = dataclasses.replace(self.scenario, metadata={"author": SECRET_VALUE})
+        self.assertEqual(run_provenance(metadata, adapter), expected)
+
+
 class EvidenceFieldCoverageTests(unittest.TestCase):
     """
     Every field of the bundle, not the ones somebody remembered.
@@ -615,6 +727,11 @@ class EvidenceFieldCoverageTests(unittest.TestCase):
         return Evidence(
             evidence_version=EVIDENCE_VERSION,
             run_id="field-coverage",
+            provenance={
+                key: value for key in (
+                    "version", "task", "fixtures", "scoring", "adapter_settings", "boundary"
+                )
+            },
             started_at="2026-01-01T00:00:00Z",
             completed_at="2026-01-01T00:00:01Z",
             scenario={"id": "planted", "goal": f"goal mentioning {value}"},
@@ -691,7 +808,13 @@ class EvidenceFieldCoverageTests(unittest.TestCase):
             "the fixture failed to plant the canary in every redacted field",
         )
 
+        expected = set(run_provenance(Scenario.load(SCENARIO), JSONLCommandAdapter([sys.executable])))
+        self.assertEqual(set(evidence.provenance), expected)
+        self.assertTrue(all(SECRET_VALUE in field for field in evidence.provenance.values()))
         redact_evidence(evidence, self._registry())
+        evidence.finalize()
+        self.assertEqual(evidence.digest, canonical_digest(evidence.unsigned_dict()))
+        self.assertNotIn(SECRET_VALUE, json.dumps(evidence.to_dict()))
 
         leaked = [
             name

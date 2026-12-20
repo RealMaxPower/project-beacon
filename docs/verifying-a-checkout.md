@@ -321,10 +321,10 @@ json.dump(d, open(p,'w'))"
 python3 -m beacon verify "$B"; echo "exit $?"        # exit 1
 ```
 
-The second run must report that the bundle does not match its own digest, and
-exit non-zero. Note the honest limit, which `verify` prints itself: the digest
-shows a bundle changed after the run. It does **not** show which machine
-produced it, or that the run happened at all. It is not a signature.
+The second check must report `MODIFIED` and exit 1. A missing digest or
+malformed document exits 2. An intact but unsupported version exits 0 with
+a digest-only notice. Anyone can recompute this unsigned digest. A match
+does not establish who produced the file or whether the run happened.
 
 ---
 

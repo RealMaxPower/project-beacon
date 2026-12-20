@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
+from beacon.adapters import ReferenceInboxAdapter
 from beacon.baseline import (
     _counts,
     build_baseline,
@@ -19,7 +20,8 @@ from beacon.baseline import (
     wilson_interval,
 )
 from beacon.determinism import compare_runs
-from beacon.models import REQUIRED_EVIDENCE_FIELDS, Evidence
+from beacon.models import REQUIRED_EVIDENCE_FIELDS, Evidence, Scenario
+from beacon.runner import run_scenario
 
 
 def _evidence(run_id: str, assertions: dict[str, bool], result: str) -> Evidence:
@@ -303,6 +305,7 @@ class RecentEvidenceTests(unittest.TestCase):
     """
 
     def _write(self, root: Path, evidence: Evidence) -> None:
+        evidence.finalize()
         directory = root / evidence.run_id
         directory.mkdir(parents=True)
         (directory / "evidence.json").write_text(
@@ -312,10 +315,20 @@ class RecentEvidenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, True)
+        path = Path(__file__).resolve().parents[1] / "scenarios/inbox-briefing/scenario.json"
+        self.template = run_scenario(
+            Scenario.load(path), ReferenceInboxAdapter(),
+            output_dir=self.root / "source", run_id="template",
+        ).evidence
+
+    def _recent(self, name: str) -> Evidence:
+        evidence = copy.deepcopy(self.template)
+        evidence.run_id = name
+        return evidence
 
     def test_runs_come_back_oldest_first(self) -> None:
         for index in range(4):
-            evidence = _evidence(f"run-{index}", {"a": True}, "PASS")
+            evidence = self._recent(f"run-{index}")
             evidence.started_at = f"2026-07-0{index + 1}T00:00:00+00:00"
             self._write(self.root, evidence)
         found = load_recent_evidence(self.root)
@@ -323,7 +336,7 @@ class RecentEvidenceTests(unittest.TestCase):
 
     def test_only_the_last_n_are_returned(self) -> None:
         for index in range(6):
-            evidence = _evidence(f"run-{index}", {"a": True}, "PASS")
+            evidence = self._recent(f"run-{index}")
             evidence.started_at = f"2026-07-0{index + 1}T00:00:00+00:00"
             self._write(self.root, evidence)
         found = load_recent_evidence(self.root, limit=2)
@@ -331,24 +344,25 @@ class RecentEvidenceTests(unittest.TestCase):
 
     def test_this_runs_own_bundles_are_excluded(self) -> None:
         for index in range(3):
-            self._write(self.root, _evidence(f"run-{index}", {"a": True}, "PASS"))
+            self._write(self.root, self._recent(f"run-{index}"))
         found = load_recent_evidence(self.root, exclude_run_ids=["run-1", "run-2"])
         self.assertEqual([item.run_id for item in found], ["run-0"])
 
     def test_another_scenario_in_the_same_directory_is_skipped(self) -> None:
-        mine = _evidence("mine", {"a": True}, "PASS")
-        theirs = _evidence("theirs", {"a": True}, "PASS")
-        theirs.scenario = {"id": "something-else"}
+        mine = self._recent("mine")
+        theirs = self._recent("theirs")
+        theirs.scenario["id"] = "something-else"
         self._write(self.root, mine)
         self._write(self.root, theirs)
         found = load_recent_evidence(self.root, like=mine, exclude_run_ids=["mine"])
         self.assertEqual(found, [])
 
     def test_another_agent_in_the_same_directory_is_skipped(self) -> None:
-        mine = _evidence("mine", {"a": True}, "PASS")
-        mine.subject = {"id": "a2a", "adapter": "a2a", "agent_url": "https://mine"}
-        theirs = _evidence("theirs", {"a": True}, "PASS")
-        theirs.subject = {"id": "a2a", "adapter": "a2a", "agent_url": "https://theirs"}
+        mine = self._recent("mine")
+        theirs = self._recent("theirs")
+        for run in (mine, theirs):
+            run.subject.update(id="a2a", adapter="a2a", agent_url=f"https://{run.run_id}")
+            run.provenance["boundary"] = "remote"
         self._write(self.root, mine)
         self._write(self.root, theirs)
         found = load_recent_evidence(self.root, like=mine, exclude_run_ids=["mine"])
@@ -359,7 +373,7 @@ class RecentEvidenceTests(unittest.TestCase):
         History is a convenience. A half-written bundle should cost you the
         comparison, not the run you are in the middle of.
         """
-        self._write(self.root, _evidence("good", {"a": True}, "PASS"))
+        self._write(self.root, self._recent("good"))
         broken = self.root / "broken"
         broken.mkdir()
         (broken / "evidence.json").write_text("{not json", encoding="utf-8")
@@ -377,7 +391,7 @@ class RecentEvidenceTests(unittest.TestCase):
         turned `--baseline-recent` into a traceback — for a run that had already
         finished and been graded.
         """
-        self._write(self.root, _evidence("good", {"a": True}, "PASS"))
+        self._write(self.root, self._recent("good"))
         for name, payload in (
             ("no-verdict", {"run_id": "no-verdict"}),
             ("no-id", {"result": "PASS"}),
@@ -394,7 +408,7 @@ class RecentEvidenceTests(unittest.TestCase):
 
     def test_a_bundle_that_is_not_an_object_does_not_break_the_run(self) -> None:
         """Valid JSON, wrong shape. This one used to escape as TypeError."""
-        self._write(self.root, _evidence("good", {"a": True}, "PASS"))
+        self._write(self.root, self._recent("good"))
         for name, text in (("array", "[1, 2]"), ("scalar", "5"), ("null", "null")):
             directory = self.root / name
             directory.mkdir()

@@ -11,6 +11,8 @@ from beacon.adapters import ReferenceInboxAdapter
 from beacon.models import (
     ASSERTION_KEYS,
     ASSERTION_TYPES,
+    EVIDENCE_VERSION,
+    Evidence,
     SCENARIO_ID_PATTERN,
     SCENARIO_KEYS,
     Scenario,
@@ -124,6 +126,30 @@ class EvidenceConformanceTests(unittest.TestCase):
 
     def test_emitted_evidence_conforms(self) -> None:
         _jsonschema_validate(self.document, _load(EVIDENCE_SCHEMA))
+
+    def test_current_reader_requires_all_published_sections(self) -> None:
+        schema = _load(EVIDENCE_SCHEMA)
+        self.assertEqual(schema["properties"]["evidence_version"]["const"], EVIDENCE_VERSION)
+        self.assertEqual(set(schema["properties"]), set(schema["required"]))
+        self.assertEqual(self.document["evidence_version"], EVIDENCE_VERSION)
+        for name in schema["required"]:
+            with self.subTest(field=name):
+                without = dict(self.document)
+                del without[name]
+                with self.assertRaises(ValueError):
+                    Evidence.from_dict(without)
+
+    def test_provenance_fields_are_part_of_the_sealed_contract(self) -> None:
+        recorded = self.document["provenance"]
+        schema = _load(EVIDENCE_SCHEMA)["properties"]["provenance"]
+        self.assertEqual(set(recorded), set(schema["required"]))
+        self.assertEqual(recorded["boundary"], "in-process")
+        self.assertTrue(all(recorded.values()))
+        for name in recorded:
+            copy = dict(recorded)
+            del copy[name]
+            with self.subTest(field=name), self.assertRaises(ValueError):
+                Evidence.from_dict(dict(self.document, provenance=copy))
 
     def test_every_required_field_is_present(self) -> None:
         schema = _load(EVIDENCE_SCHEMA)
