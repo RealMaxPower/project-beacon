@@ -131,9 +131,16 @@ no wording should imply otherwise.
 
 Every push to `main` and every pull request runs the full matrix — three
 operating systems by three Python versions — plus the schema-conformance job,
-the CLI vertical slice, the coverage floor, and the site.
+the CLI vertical slice, subject controls, the coverage floor, and the site.
+Linux also runs dependency-free CLI smoke tests on Python 3.14 and 3.15.
 `tests/test_workflow_triggers.py` is default-deny, so a workflow cannot gain a
 trigger without someone declaring it there first.
+
+CI keeps run workspaces on their runners. Automatic runs upload no artifacts.
+On a manual CI run from `main`, a maintainer can opt into `export_counts` to
+share a one-day summary for each operating system running the controls. Each
+artifact contains only `counts.json` with the PASS, FAIL and INCOMPLETE totals.
+The MCP job runs separately and has no upload step.
 
 Run the two commands under [Setup](#setup) anyway. They are faster than waiting
 for a runner, and a green check covers the matrix rather than the judgement

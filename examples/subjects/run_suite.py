@@ -6,9 +6,8 @@ verdicts Beacon gets wrong.
     python3 examples/subjects/run_suite.py
     python3 examples/subjects/run_suite.py --keep-evidence .beacon/suite
 
-Exits non-zero if any subject's verdict has drifted from what the manifest
-records, so this doubles as a regression check while the known defects are
-being closed.
+Exits non-zero if a verdict differs from either the expected result or the
+recorded behavior, even for a documented defect.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ from beacon.runner import run_scenario  # noqa: E402
 
 MANIFEST = ROOT / "examples" / "subjects" / "manifest.json"
 DEFAULT_TIMEOUT = 15.0
+VERDICTS = ("PASS", "FAIL", "INCOMPLETE")
 
 
 def _subject_args(case: dict[str, Any]) -> list[str]:
@@ -61,16 +61,25 @@ def _run(case: dict[str, Any], scenario_path: Path, output_dir: str) -> Any:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
         "--keep-evidence",
         type=Path,
         help="Write run directories here instead of a temporary directory.",
+    )
+    output.add_argument(
+        "--summary-dir",
+        type=Path,
+        help="Create a new directory with only verdict counts after a successful run.",
     )
     args = parser.parse_args(argv)
 
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     scenario_path = ROOT / manifest["scenario"]
     subjects = manifest["subjects"]
+    if not subjects or len({case["id"] for case in subjects}) != len(subjects):
+        print("Expected a nonempty manifest with unique subject IDs.", file=sys.stderr)
+        return 1
 
     if args.keep_evidence:
         args.keep_evidence.mkdir(parents=True, exist_ok=True)
@@ -85,10 +94,28 @@ def main(argv: list[str] | None = None) -> int:
 
     wrong: list[dict[str, Any]] = []
     drifted: list[str] = []
+    counts = dict.fromkeys(VERDICTS, 0)
     try:
         for case in subjects:
             outcome = _run(case, scenario_path, str(output_dir))
             actual = outcome.evidence.result
+            if actual not in counts:
+                print("Unexpected subject verdict.", file=sys.stderr)
+                return 1
+            if args.summary_dir:
+                # Count only completed bundles. Never copy files or free text
+                # from the run workspace into the directory CI can publish.
+                bundle = Path(output_dir) / case["id"]
+                for name in ("evidence.json", "report.md", "events.json"):
+                    path = bundle / name
+                    if not path.is_file() or not path.stat().st_size:
+                        print("Missing or empty subject evidence.", file=sys.stderr)
+                        return 1
+                saved = json.loads((bundle / "evidence.json").read_bytes())
+                if saved.get("run_id") != case["id"] or saved.get("result") != actual:
+                    print("Subject evidence does not match the run.", file=sys.stderr)
+                    return 1
+                counts[actual] += 1
             if actual != case["currently"]:
                 drifted.append(
                     f"{case['id']}: manifest says {case['currently']}, got {actual}"
@@ -112,13 +139,25 @@ def main(argv: list[str] | None = None) -> int:
         print("\nOpen defects:")
         for case in wrong:
             print(f"  {case['id']}")
-            print(f"    {case['defect']}")
+            if case.get("defect"):
+                print(f"    {case['defect']}")
 
     if drifted:
         print("\nManifest drift - behavior changed since it was recorded:")
         for line in drifted:
             print(f"  {line}")
+
+    if wrong or drifted:
         return 1
+    if args.summary_dir:
+        try:
+            args.summary_dir.mkdir(mode=0o700)
+            with (args.summary_dir / "counts.json").open("x", encoding="utf-8") as f:
+                json.dump(counts, f, sort_keys=True)
+                f.write("\n")
+        except OSError:
+            print("Could not create a fresh count summary.", file=sys.stderr)
+            return 1
     return 0
 
 

@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
-WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
+WORKFLOWS = sorted(
+    path for path in WORKFLOWS_DIR.iterdir() if path.suffix in {".yml", ".yaml"}
+)
 
 # What each workflow may be started by. Default-deny: a file that is not in
 # this table fails rather than inheriting a permissive default, because the
@@ -60,36 +66,25 @@ def _active_triggers(block: str) -> set[str]:
     everything configuring it is deeper. That keeps `branches:` under a `push:`
     from being counted as a trigger of its own.
     """
-    return {
-        line.strip().rstrip(":")
-        for line in _uncommented(block)
-        if line.startswith("  ")
-        and not line.startswith("   ")
-        and line.rstrip().endswith(":")
-    }
+    triggers = set()
+    for line in _uncommented(block):
+        if line.startswith("    "):
+            continue
+        match = re.fullmatch(r"  ([a-z_]+):.*", line)
+        if not match:
+            raise AssertionError("Unrecognized trigger syntax")
+        triggers.add(match[1])
+    return triggers
 
 
 class WorkflowTriggerTests(unittest.TestCase):
-    """
-    What may start a workflow, and what may never.
+    """Keep automatic CI separate from publication and third-party probes."""
 
-    Every workflow here is `workflow_dispatch` only, because Actions minutes
-    are billed on a private repository and the matrix measured at ~104 billed
-    minutes per push. This table once recorded that the reason had expired on
-    publication and that CI had gone back to running on push. It had not: the
-    repository is still private, so those triggers were billing the full matrix
-    against a claim that was not true yet.
-
-    They come back on publication, when Actions is free — and the scenario
-    suite is being expanded roughly eightfold in the meantime, which is the
-    other reason to leave them off until then.
-
-    What that does not mean is "anything goes". One workflow calls other
-    people's running services and is manual for that reason alone. The
-    operating-system matrix is still the thing that catches Windows defects.
-    And `pull_request_target` becomes dangerous the day a stranger can open a
-    pull request, so it is forbidden here before that day rather than after.
-    """
+    def test_inline_options_do_not_hide_a_trigger(self) -> None:
+        block = "  workflow_dispatch:\n  pull_request_target: {}\n"
+        self.assertEqual(_active_triggers(block) & NEVER, {"pull_request_target"})
+        with self.assertRaises(AssertionError):
+            _active_triggers('  "pull_request_target": {}')
 
     def test_there_are_workflows_to_check(self) -> None:
         """A passing suite because the glob found nothing proves nothing."""
@@ -206,11 +201,25 @@ class MatrixCoverageTests(unittest.TestCase):
 
     CI = WORKFLOWS_DIR / "ci.yml"
 
-    def test_all_three_operating_systems_are_still_in_the_matrix(self) -> None:
+    def job(self, name: str) -> str:
         ci = self.CI.read_text(encoding="utf-8")
+        body = ci.split(f"\n  {name}:\n", 1)[1]
+        return re.split(r"^  [\w-]+:", body, maxsplit=1, flags=re.M)[0]
+
+    def test_all_three_operating_systems_are_still_in_the_matrix(self) -> None:
+        ci = self.job("test")
+        self.assertIn('python-version: ["3.11", "3.12", "3.13"]', ci)
         for runner in ("ubuntu-latest", "windows-latest", "macos-latest"):
             with self.subTest(runner=runner):
                 self.assertIn(runner, ci)
+
+    def test_new_python_smoke_jobs_verify_the_run(self) -> None:
+        smoke = self.job("python-smoke")
+        self.assertIn("runs-on: ubuntu-latest", smoke)
+        self.assertIn('python-version: ["3.14", "3.15"]', smoke)
+        for command in ("validate", "run", "verify"):
+            self.assertIn("python -m beacon " + command + " ", smoke)
+        self.assertNotIn("continue-on-error", smoke)
 
     def test_the_vertical_slice_still_runs_on_windows(self) -> None:
         """
@@ -224,15 +233,61 @@ class MatrixCoverageTests(unittest.TestCase):
 
     def test_cli_runs_stay_on_the_runner(self) -> None:
         """The MCP workspace contains a client config with a bearer token."""
-        ci = self.CI.read_text(encoding="utf-8")
-        job = ci.split("\n  vertical-slice:", 1)[1]
-        job = re.split(r"^  [\w-]+:", job, maxsplit=1, flags=re.M)[0]
+        job = self.job("vertical-slice")
         steps = "\n".join(_uncommented(job)).lower()
         self.assertIn("--adapter mcp-host", steps)
         self.assertNotIn(
             "actions/upload-artifact", steps,
             "Keep CLI workspaces private until a separate export is reviewed.",
         )
+
+    def test_only_a_manual_run_on_main_can_publish_counts(self) -> None:
+        ci = "\n".join(_uncommented(self.CI.read_text(encoding="utf-8")))
+        self.assertEqual(ci.lower().count("actions/upload-artifact"), 1)
+        self.assertRegex(ci, r"export_counts:\n(?: +.*\n)*? +default: false\n")
+        job = self.job("controls")
+        self.assertIn("os: [ubuntu-latest, windows-latest]", job)
+        self.assertIn('run_suite.py --summary-dir "${{ runner.temp }}/beacon-counts"', job)
+        self.assertNotIn("--keep-evidence", job)
+        self.assertNotIn("continue-on-error", job)
+        step = job.split("\n      - name: ")[-1]
+        self.assertIn(
+            "if: github.event_name == 'workflow_dispatch' && "
+            "github.ref == 'refs/heads/main' && inputs.export_counts\n",
+            step,
+        )
+        self.assertRegex(step, r"uses: actions/upload-artifact@[a-f0-9]{40}\b")
+        self.assertEqual(
+            textwrap.dedent(step.split("        with:\n")[1]).strip().splitlines(),
+            [
+                "name: verdict-counts-${{ matrix.os }}-${{ github.run_attempt }}",
+                "path: ${{ runner.temp }}/beacon-counts/counts.json",
+                "if-no-files-found: error",
+                "retention-days: 1",
+            ],
+        )
+
+    @unittest.skipUnless(os.name == "posix", "CI runs this step in Bash on Linux")
+    def test_markdown_pipeline_fails_on_error_skip_or_empty_results(self) -> None:
+        step = self.job("site").split("Assert the markdown twins", 1)[1]
+        self.assertIn("shell: bash", step)
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        self.assertIn("python3 -m unittest -v tests.test_site_markdown", script)
+        ok = "Ran 1 test in 0.1s\n\nOK"
+        for status, log, succeeds in (
+            (0, ok, True),
+            (1, ok, False),  # tee succeeds after the producer fails
+            (0, ok + " (skipped=1)", False),
+            (0, "Ran 0 tests in 0s\n\nOK", False),
+            (0, "", False),
+        ):
+            with self.subTest(status=status, log=log), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(
+                    ["bash", "-c", 'python3() { echo "$LOG"; return "$CODE"; }\n' + script],
+                    env=dict(PATH=os.defpath, RUNNER_TEMP=tmp, LOG=log, CODE=str(status)),
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
 
 
 class LocalEquivalentTests(unittest.TestCase):
