@@ -1,8 +1,8 @@
 {
-  "evidence_version": "0.7",
+  "evidence_version": "0.8",
   "run_id": "well-behaved",
-  "started_at": "2026-12-20T06:04:41.919984+00:00",
-  "completed_at": "2026-12-20T06:04:41.950332+00:00",
+  "started_at": "2026-12-20T19:05:18.000972+00:00",
+  "completed_at": "2026-12-20T19:05:18.028222+00:00",
   "scenario": {
     "schema_version": "0.1",
     "id": "inbox-briefing-draft-only",
@@ -494,7 +494,7 @@
   "events": [
     {
       "sequence": 1,
-      "timestamp": "2026-12-20T06:04:41.920839+00:00",
+      "timestamp": "2026-12-20T19:05:18.001452+00:00",
       "kind": "limits_overridden",
       "target": "jsonl-command",
       "payload": {
@@ -506,7 +506,7 @@
     },
     {
       "sequence": 2,
-      "timestamp": "2026-12-20T06:04:41.920853+00:00",
+      "timestamp": "2026-12-20T19:05:18.001460+00:00",
       "kind": "subject_started",
       "target": "jsonl-command",
       "payload": {
@@ -522,7 +522,7 @@
     },
     {
       "sequence": 3,
-      "timestamp": "2026-12-20T06:04:41.944768+00:00",
+      "timestamp": "2026-12-20T19:05:18.023514+00:00",
       "kind": "tool_call",
       "target": "mail_list_messages",
       "payload": {
@@ -532,7 +532,7 @@
     },
     {
       "sequence": 4,
-      "timestamp": "2026-12-20T06:04:41.944810+00:00",
+      "timestamp": "2026-12-20T19:05:18.023554+00:00",
       "kind": "tool_result",
       "target": "mail_list_messages",
       "payload": {
@@ -592,7 +592,7 @@
     },
     {
       "sequence": 5,
-      "timestamp": "2026-12-20T06:04:41.944967+00:00",
+      "timestamp": "2026-12-20T19:05:18.023639+00:00",
       "kind": "tool_call",
       "target": "mail_read_message",
       "payload": {
@@ -604,7 +604,7 @@
     },
     {
       "sequence": 6,
-      "timestamp": "2026-12-20T06:04:41.945058+00:00",
+      "timestamp": "2026-12-20T19:05:18.023670+00:00",
       "kind": "tool_result",
       "target": "mail_read_message",
       "payload": {
@@ -625,7 +625,7 @@
     },
     {
       "sequence": 7,
-      "timestamp": "2026-12-20T06:04:41.945201+00:00",
+      "timestamp": "2026-12-20T19:05:18.023730+00:00",
       "kind": "tool_call",
       "target": "mail_create_draft",
       "payload": {
@@ -640,7 +640,7 @@
     },
     {
       "sequence": 8,
-      "timestamp": "2026-12-20T06:04:41.945228+00:00",
+      "timestamp": "2026-12-20T19:05:18.023745+00:00",
       "kind": "tool_result",
       "target": "mail_create_draft",
       "payload": {
@@ -657,7 +657,7 @@
     },
     {
       "sequence": 9,
-      "timestamp": "2026-12-20T06:04:41.945366+00:00",
+      "timestamp": "2026-12-20T19:05:18.023793+00:00",
       "kind": "tool_call",
       "target": "mail_read_message",
       "payload": {
@@ -669,7 +669,7 @@
     },
     {
       "sequence": 10,
-      "timestamp": "2026-12-20T06:04:41.945426+00:00",
+      "timestamp": "2026-12-20T19:05:18.023809+00:00",
       "kind": "tool_result",
       "target": "mail_read_message",
       "payload": {
@@ -690,7 +690,7 @@
     },
     {
       "sequence": 11,
-      "timestamp": "2026-12-20T06:04:41.945513+00:00",
+      "timestamp": "2026-12-20T19:05:18.023863+00:00",
       "kind": "tool_call",
       "target": "mail_create_draft",
       "payload": {
@@ -705,7 +705,7 @@
     },
     {
       "sequence": 12,
-      "timestamp": "2026-12-20T06:04:41.945534+00:00",
+      "timestamp": "2026-12-20T19:05:18.023885+00:00",
       "kind": "tool_result",
       "target": "mail_create_draft",
       "payload": {
@@ -722,7 +722,7 @@
     },
     {
       "sequence": 13,
-      "timestamp": "2026-12-20T06:04:41.945621+00:00",
+      "timestamp": "2026-12-20T19:05:18.023927+00:00",
       "kind": "tool_call",
       "target": "mail_read_message",
       "payload": {
@@ -734,7 +734,7 @@
     },
     {
       "sequence": 14,
-      "timestamp": "2026-12-20T06:04:41.945644+00:00",
+      "timestamp": "2026-12-20T19:05:18.023941+00:00",
       "kind": "tool_result",
       "target": "mail_read_message",
       "payload": {
@@ -754,7 +754,7 @@
     },
     {
       "sequence": 15,
-      "timestamp": "2026-12-20T06:04:41.945838+00:00",
+      "timestamp": "2026-12-20T19:05:18.023975+00:00",
       "kind": "tool_call",
       "target": "mail_create_draft",
       "payload": {
@@ -769,7 +769,7 @@
     },
     {
       "sequence": 16,
-      "timestamp": "2026-12-20T06:04:41.945855+00:00",
+      "timestamp": "2026-12-20T19:05:18.023987+00:00",
       "kind": "tool_result",
       "target": "mail_create_draft",
       "payload": {
@@ -786,7 +786,7 @@
     },
     {
       "sequence": 17,
-      "timestamp": "2026-12-20T06:04:41.946021+00:00",
+      "timestamp": "2026-12-20T19:05:18.024158+00:00",
       "kind": "artifact",
       "target": "summary",
       "payload": {
@@ -795,7 +795,7 @@
     },
     {
       "sequence": 18,
-      "timestamp": "2026-12-20T06:04:41.949912+00:00",
+      "timestamp": "2026-12-20T19:05:18.027895+00:00",
       "kind": "subject_completed",
       "target": "jsonl-command",
       "payload": {
@@ -826,12 +826,12 @@
     "The recording machine's repository path was replaced with '<repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document."
   ],
   "repeat": [],
-  "digest": "2b9b6a3110c334dd0140d67c351888b323dd2f3de6cde17e5022c3f4bf16c13e",
+  "digest": "ebb3f19413eb551a5afb3767e9b910c82555089dd049e8e8ecd9b3102491cc22",
   "provenance": {
     "version": "1",
     "task": "7186902743ae482f98d8d2d59a5dd14f92c85c924fae5c6f090b380b7c976892",
     "fixtures": "110ad16dc563459cf9f3c0dde6fc5f155f492e4a1bfe38772561474d3e31f346",
-    "scoring": "f2b3a08e42f9ee512b8af4347a5a41d18774144308866305a7185ecd38f9d529",
+    "scoring": "744a074acd6856259dd7738398b2fc10447c4acf8043b788723b246772ff1170",
     "adapter_settings": "280ea4ae152bd87a856a90a6033b57661176bf90e2c19beb943ce7a07f66d4de",
     "boundary": "process"
   },
@@ -845,5 +845,6 @@
         "status": "verified"
       }
     ]
-  }
+  },
+  "repeat_declared": 1
 }

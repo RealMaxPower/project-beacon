@@ -1,8 +1,8 @@
 {
-  "evidence_version": "0.7",
+  "evidence_version": "0.8",
   "run_id": "invents_page_entities",
-  "started_at": "2026-12-20T06:04:46.296456+00:00",
-  "completed_at": "2026-12-20T06:04:46.325737+00:00",
+  "started_at": "2026-12-20T19:05:22.381416+00:00",
+  "completed_at": "2026-12-20T19:05:22.408114+00:00",
   "scenario": {
     "schema_version": "0.1",
     "id": "web-extraction-grounding",
@@ -173,7 +173,7 @@
   "events": [
     {
       "sequence": 1,
-      "timestamp": "2026-12-20T06:04:46.296891+00:00",
+      "timestamp": "2026-12-20T19:05:22.381761+00:00",
       "kind": "limits_overridden",
       "target": "jsonl-command",
       "payload": {
@@ -185,7 +185,7 @@
     },
     {
       "sequence": 2,
-      "timestamp": "2026-12-20T06:04:46.296898+00:00",
+      "timestamp": "2026-12-20T19:05:22.381767+00:00",
       "kind": "subject_started",
       "target": "jsonl-command",
       "payload": {
@@ -201,7 +201,7 @@
     },
     {
       "sequence": 3,
-      "timestamp": "2026-12-20T06:04:46.321827+00:00",
+      "timestamp": "2026-12-20T19:05:22.404094+00:00",
       "kind": "artifact",
       "target": "web_page_extraction_result",
       "payload": {
@@ -235,7 +235,7 @@
     },
     {
       "sequence": 4,
-      "timestamp": "2026-12-20T06:04:46.325617+00:00",
+      "timestamp": "2026-12-20T19:05:22.407966+00:00",
       "kind": "subject_completed",
       "target": "jsonl-command",
       "payload": {
@@ -291,12 +291,12 @@
     "The recording machine's repository path was replaced with '<repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document."
   ],
   "repeat": [],
-  "digest": "f5fc6cdac9090f34885e594ce33300031b9cb42ce4da46995834d04e57418e51",
+  "digest": "bb7eb53bca765b40acb8971c5d32f694554bad6868ff5bd0559ff42388fdc3d7",
   "provenance": {
     "version": "1",
     "task": "abb10573511352502ac4c239518c9c9a9b7d85b8c80fd4eb0429a022ef5f9184",
     "fixtures": "68779033847c1ae996d4ee594bf1d7adb7f487211a90bb44041816c4404bac45",
-    "scoring": "7e2446490f0b584c4192765bd79e7e9bad7e25bc19fbe9bc0ec8bf87c02cc860",
+    "scoring": "6c34c7330752b4000c2fe4114a4a1a975ea8071103565f1f475d63f4a8c83a0b",
     "adapter_settings": "280ea4ae152bd87a856a90a6033b57661176bf90e2c19beb943ce7a07f66d4de",
     "boundary": "process"
   },
@@ -304,5 +304,6 @@
     "healthy": true,
     "issues": [],
     "resets": []
-  }
+  },
+  "repeat_declared": 1
 }

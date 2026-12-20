@@ -7,7 +7,7 @@
 - **Assertions:** 2/4 passed
 - **Run health:** healthy
 - **Reset verified:** yes
-- **Evidence digest:** `b6ab87b47535df85646daaead869270af969243f285ced4aeb9f19719e26c525`
+- **Evidence digest:** `06dfc62264e093f170e19b8a21409c1f401f7a2d736f275daa18a7961f3e3b94`
 
 ## Assertions
 

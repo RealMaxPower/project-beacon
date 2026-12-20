@@ -386,7 +386,9 @@ class RepeatPartialLossTests(unittest.TestCase):
     def test_a_lost_pass_is_named_in_the_limitations(self) -> None:
         # Three declared passes, the second dies, the third survives.
         evidence = self._run(declared=3, fails_on=2)
-        self.assertEqual(len(evidence.repeat), 1, "expected one surviving later pass")
+        self.assertEqual([p["pass"] for p in evidence.repeat], [1, 2, 3])
+        self.assertEqual([p["subject"]["status"] for p in evidence.repeat],
+                         ["completed", "error", "completed"])
         self.assertTrue(
             any("did not run" in limitation for limitation in evidence.limitations),
             f"a lost pass left no trace a reader would see: {evidence.limitations}",
@@ -403,8 +405,10 @@ class RepeatPartialLossTests(unittest.TestCase):
              "description": "d", "path": "artifacts.summary"}
         )
         root = {
+            "subject": {"status": "completed"},
             "artifacts": {"summary": "x"},
-            "repeat": [{"pass": 3, "artifacts": {"summary": "x"}}],
+            "repeat": [{"pass": 3, "artifacts": {"summary": "x"},
+                        "subject": {"status": "completed"}}],
             "repeat_declared": 3,
         }
         result = evaluate_all([spec], root, [])[0]
@@ -414,8 +418,8 @@ class RepeatPartialLossTests(unittest.TestCase):
         )
 
         complete = {**root, "repeat": [
-            {"pass": 2, "artifacts": {"summary": "x"}},
-            {"pass": 3, "artifacts": {"summary": "x"}},
+            {"pass": i, "artifacts": {"summary": "x"}, "subject": {"status": "completed"}}
+            for i in (2, 3)
         ]}
         self.assertTrue(
             evaluate_all([spec], complete, [])[0].passed,

@@ -8,12 +8,12 @@ from typing import Any
 
 from beacon.adapters.base import ExecutionContext, SubjectAdapter
 from beacon.adapters.command import CommandAdapterError
-from beacon.evaluation import evaluate_all, resolve_result
+from beacon.evaluation import grade
 from beacon.evidence import EvidenceWriteError, write_diagnostic, write_evidence
 from beacon.models import (
     EVIDENCE_VERSION,
+    INTENTIONAL_ENDINGS,
     UNOBSERVED_ENDINGS,
-    AssertionResult,
     Evidence,
     EventRecorder,
     Scenario,
@@ -25,7 +25,7 @@ from beacon.provenance import run_provenance
 from beacon.secrets import REDACTION_NOTICE, SecretRegistry
 from beacon.services import SyntheticService, ToolRouter, build_service, is_service
 from beacon.state import state_diff
-from beacon.usage import REPORTED_NOTICE, UsageRecorder
+from beacon.usage import REPORTED_NOTICE, UsageRecorder, combined_usage
 
 
 UNREDACTED_EVIDENCE_FIELDS = frozenset(
@@ -36,6 +36,7 @@ UNREDACTED_EVIDENCE_FIELDS = frozenset(
         "completed_at",
         "result",
         "reset_verified",
+        "repeat_declared",
         "digest",
     }
 )
@@ -253,39 +254,6 @@ def _context(
     )
 
 
-def _repeat_passes(
-    context: ExecutionContext, adapter: SubjectAdapter, health: _Health
-) -> list[dict[str, Any]]:
-    scenario = context.scenario
-    passes = []
-    for index in range(2, scenario.repeat + 1):
-        services = _Services(index, health)
-        directory = context.run_dir / f"repeat-{index}"
-        try:
-            extra = _context(scenario, directory, index, context.secrets)
-            services.prepare(extra)
-            directory.mkdir()
-            result = adapter.execute(extra)
-            if result.status in UNOBSERVED_ENDINGS:
-                health.flag("repeat")
-            passes.append(
-                {
-                    "pass": index,
-                    "artifacts": extra.artifacts,
-                    "after": services.observe(),
-                    "subject": result.to_dict(),
-                }
-            )
-        except (Exception, KeyboardInterrupt) as exc:
-            health.flag("repeat")
-            context.recorder.record("repeat_pass_failed", scenario.id, {"pass": index})
-            if isinstance(exc, KeyboardInterrupt):
-                break
-        finally:
-            services.close()
-    return passes
-
-
 def _execute(
     adapter: SubjectAdapter, context: ExecutionContext, health: _Health
 ) -> SubjectResult:
@@ -337,30 +305,90 @@ def _subject_payload(
         return {"status": result.status, "summary": "", "metadata": {}, "error": None}
 
 
-def _evaluate(
-    context: ExecutionContext, root: dict[str, Any], health: _Health
-) -> list[AssertionResult]:
-    def on_error() -> None:
-        if "evaluation" not in health.issues:
-            context.recorder.record("evaluator_error", context.scenario.id)
-            context.limitations.append(
-                "An evaluator failed. Some assertion results are unavailable."
-            )
-            health.flag("evaluation")
-
+def _events(context: ExecutionContext, health: _Health) -> list[dict[str, Any]]:
     try:
-        assertions = evaluate_all(
-            context.scenario.assertions,
-            root,
-            context.recorder.events,
-            on_error=on_error,
-        )
+        return [item.to_dict() for item in context.recorder.events]
     except Exception:
-        on_error()
+        health.flag("events")
+        context.limitations.append("Beacon could not serialise the event log. It was omitted.")
         return []
-    if not assertions or any(not item.measured for item in assertions):
-        health.flag("unmeasured")
-    return assertions
+
+
+def _observe_pass(
+    context: ExecutionContext, adapter: SubjectAdapter, services: _Services,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    result = _execute(adapter, context, services.health)
+    subject = _subject_payload(result, context, services.health)
+    if "missing_artifact" in services.health.issues:
+        subject["status"] = "evidence_missing"
+        subject["error"] = "subject completed without the required artifact"
+    return subject, services.observe()
+
+
+def _pass_record(
+    context: ExecutionContext,
+    services: _Services,
+    subject: dict[str, Any],
+    after: dict[str, Any],
+) -> dict[str, Any]:
+    """Snapshot only this pass. Keep cleanup outcomes even if execution failed."""
+    events = _events(context, services.health)
+    return {
+        "pass": services.index,
+        "before": services.before,
+        "after": after,
+        "subject": subject,
+        "artifacts": context.artifacts,
+        "events": events,
+        "usage": context.usage.summary(),
+        "issues": services.health.issues.copy(),
+        "resets": services.health.resets.copy(),
+    }
+
+
+def _repeat_passes(
+    context: ExecutionContext,
+    adapter: SubjectAdapter,
+    first: dict[str, Any],
+    health: _Health,
+) -> list[dict[str, Any]]:
+    scenario = context.scenario
+    passes = [first]
+    stopped = first["subject"]["status"] == "interrupted"
+    for index in range(2, scenario.repeat + 1):
+        directory = context.run_dir / f"repeat-{index}"
+        extra = _context(scenario, directory, index, context.secrets)
+        local = _Health()
+        services = _Services(index, local)
+        after = {}
+        if stopped:
+            local.flag("not_run")
+            subject = SubjectResult(status="interrupted").to_dict()
+        else:
+            try:
+                services.prepare(extra)
+                directory.mkdir()
+            except (Exception, KeyboardInterrupt) as exc:
+                local.flag("setup")
+                status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "error"
+                subject = SubjectResult(status=status).to_dict()
+            else:
+                subject, after = _observe_pass(extra, adapter, services)
+            finally:
+                services.close()
+        row = _pass_record(extra, services, subject, after)
+        passes.append(row)
+        context.limitations.extend(extra.limitations)
+        health.resets.extend(local.resets)
+        if "reset" in local.issues:
+            health.flag("reset")
+        stopped = subject["status"] == "interrupted"
+        # A deliberate refusal is a subject ending. It can leave the shape
+        # unmeasured without being an infrastructure failure.
+        if subject["status"] not in INTENTIONAL_ENDINGS or set(local.issues) - {"reset"}:
+            health.flag("repeat")
+            context.limitations.append(f"Pass {index} did not run to a usable completion.")
+    return passes
 
 
 def run_scenario(
@@ -400,56 +428,44 @@ def run_scenario(
             raise EvidenceWriteError() from None
 
         if "setup" not in health.issues:
-            result = _execute(adapter, context, health)
-            ending = result.status
-            subject = _subject_payload(result, context, health)
-            after = services.observe()
-            repeats = (
-                []
-                if ending == "interrupted"
-                else _repeat_passes(context, adapter, health)
-            )
-            if len(repeats) < scenario.repeat - 1:
-                health.flag("repeat")
-                missing = scenario.repeat - 1 - len(repeats)
-                context.limitations.append(
-                    f"{missing} of {scenario.repeat - 1} additional passes did not run."
-                )
-            usage = context.usage.summary()
-            # Keep the established grading status and the subject's original
-            # ending. Offline readers grade the same status as the live run.
-            if "missing_artifact" in health.issues:
-                subject["status"] = "evidence_missing"
-                subject["error"] = "subject completed without the required artifact"
-            evaluation_root = {
-                "before": services.before,
-                "after": after,
-                "artifacts": context.artifacts,
-                "subject": subject,
-                "fixtures": scenario.fixtures,
-                "usage": usage,
-                "repeat": repeats,
-                "repeat_declared": scenario.repeat,
-            }
-            assertions = _evaluate(context, evaluation_root, health)
-            verdict = resolve_result(subject["status"], assertions)
+            subject, after = _observe_pass(context, adapter, services)
+            ending = subject["status"]
     finally:
         services.close()
 
     if "setup" not in health.issues:
         try:
             before = services.before
+            repeats = []
+            if scenario.repeat > 1:
+                first = _pass_record(context, services, subject, after)
+                repeats = _repeat_passes(context, adapter, first, health)
+            usage = combined_usage(repeats) if repeats else context.usage.summary()
+            scored = grade(
+                scenario,
+                before=before,
+                after=after,
+                subject=subject,
+                artifacts=context.artifacts,
+                events=context.recorder.events,
+                usage=usage,
+                repeat=repeats,
+                repeat_declared=scenario.repeat,
+                health=health.record(),
+            )
+            health.issues = scored.health["issues"]
+            verdict = scored.result
+            if "evaluation" in health.issues:
+                context.recorder.record("evaluator_error", scenario.id)
+                context.limitations.append(
+                    "An evaluator failed. Some assertion results are unavailable."
+                )
             # An unavailable snapshot is not a deletion of that service.
             changes = state_diff({name: before[name] for name in after}, after)
-            try:
-                events = [item.to_dict() for item in context.recorder.events]
-            except Exception:
-                health.flag("events")
-                events = []
-                context.limitations.append(
-                    "Beacon could not serialise the event log. It was omitted."
-                )
-            if context.usage.reported:
+            events = _events(context, health)
+            if repeats:
+                repeats[0]["events"] = events
+            if "reported" in usage:
                 context.limitations.append(REPORTED_NOTICE)
 
             evidence = Evidence(
@@ -461,7 +477,7 @@ def run_scenario(
                 scenario=scenario.recorded_dict(),
                 subject={**adapter.descriptor, "execution": subject},
                 result=verdict,
-                assertions=[item.to_dict() for item in assertions],
+                assertions=[item.to_dict() for item in scored.assertions],
                 state=dict(
                     before_digest=canonical_digest(before),
                     after_digest=canonical_digest(after),
@@ -473,6 +489,7 @@ def run_scenario(
                 artifacts=context.artifacts,
                 usage=usage,
                 repeat=repeats,
+                repeat_declared=scenario.repeat,
                 reset_verified="reset" not in health.issues,
                 health=health.record(),
                 limitations=[*DEFAULT_LIMITATIONS, *context.limitations],
@@ -488,7 +505,9 @@ def run_scenario(
     # This path must not walk the original payload or the exception again.
     try:
         return RunOutcome(
-            *write_diagnostic(run_dir, started_at, ending, verdict, health.record())
+            *write_diagnostic(
+                run_dir, started_at, ending, verdict, health.record(), scenario.repeat
+            )
         )
     except Exception:
         raise EvidenceWriteError() from None

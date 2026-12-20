@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 from beacon.assertions import (
@@ -11,11 +12,16 @@ from beacon.assertions import (
     get_path,
 )
 from beacon.models import (
+    DEPTH_MARKER,
+    EVIDENCE_VERSION,
     INTENTIONAL_ENDINGS,
     UNOBSERVED_ENDINGS,
     AssertionResult,
     AssertionSpec,
     Event,
+    Evidence,
+    Scenario,
+    canonical_digest,
 )
 
 __all__ = [
@@ -23,6 +29,8 @@ __all__ = [
     "EvaluationError",
     "RESPONSE_KINDS",
     "SUBJECT_STATUS_PATH",
+    "grade",
+    "regrade_evidence",
     "evaluate_all",
     "evaluate_assertion",
     "get_path",
@@ -228,4 +236,104 @@ def resolve_result(
     if any(not result.measured for result in results):
         return "INCOMPLETE"
     return "PASS"
+
+
+@dataclass(frozen=True)
+class Grade:
+    result: str
+    assertions: list[AssertionResult]
+    health: dict[str, Any]
+
+
+def grade(
+    scenario: Scenario,
+    *,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    subject: dict[str, Any],
+    artifacts: dict[str, Any],
+    events: Iterable[Event],
+    usage: dict[str, Any],
+    repeat: list[dict[str, Any]],
+    repeat_declared: int,
+    health: dict[str, Any],
+) -> Grade:
+    """Apply the selected rules to a trial without changing its observations."""
+    root = dict(
+        before=before,
+        after=after,
+        subject=subject,
+        artifacts=artifacts,
+        fixtures=scenario.fixtures,
+        usage=usage,
+        repeat=repeat[1:],
+        repeat_declared=repeat_declared,
+    )
+    # Cleanup and execution belong to the original trial. Measurement gaps
+    # belong to the chosen rules and must be recomputed on a regrade.
+    issues = [s for s in health["issues"] if s not in {"evaluation", "unmeasured"}]
+
+    def on_error() -> None:
+        if "evaluation" not in issues:
+            issues.append("evaluation")
+
+    try:
+        checks = evaluate_all(scenario.assertions, root, events, on_error=on_error)
+    except Exception:
+        on_error()
+        checks = []
+    if not checks or any(not check.measured for check in checks):
+        issues.append("unmeasured")
+    result = resolve_result(subject["status"], checks)
+    return Grade(result, checks, dict(health, issues=issues, healthy=not issues))
+
+
+class InsufficientEvidence(ValueError):
+    """A verified record cannot support the requested offline measurement."""
+
+
+def regrade_evidence(evidence: Evidence, scenario: Scenario) -> Grade:
+    """Replay verified observations with new assertions, never a new task."""
+    if evidence.evidence_version != EVIDENCE_VERSION or evidence.repeat_declared is None:
+        raise InsufficientEvidence("historical evidence lacks a declared pass inventory")
+    if not evidence.health or set(evidence.health["issues"]) & {"setup", "serialization", "events"}:
+        raise InsufficientEvidence("incomplete observation log")
+    if evidence.subject.get("secret_redaction", {}).get("replacements"):
+        raise InsufficientEvidence("redacted or truncated observations")
+    if any(marker in repr(evidence) for marker in ("[redacted:", DEPTH_MARKER)):
+        raise InsufficientEvidence("redacted or truncated observations")
+    recorded = evidence.scenario
+    public = scenario.public_dict()
+    if (
+        evidence.repeat_declared != scenario.repeat
+        or canonical_digest(public) != canonical_digest({key: recorded[key] for key in public})
+    ):
+        raise InsufficientEvidence("scenario or pass count differs")
+    provenance = evidence.provenance or {}
+    if provenance.get("task") and provenance["task"] != canonical_digest(
+        dict(public, tools=scenario.tools, repeat=scenario.repeat)
+    ):
+        raise InsufficientEvidence("task differs")
+    if provenance.get("fixtures"):
+        if provenance["fixtures"] != canonical_digest(scenario.fixtures):
+            raise InsufficientEvidence("fixtures differ")
+    else:
+        for spec in scenario.assertions:
+            paths = [spec.path]
+            if isinstance(spec.expected, dict):
+                paths.extend(spec.expected.get(key) for key in ("source", "path"))
+            if any(isinstance(path, str) and path.split(".")[0] == "fixtures" for path in paths):
+                raise InsufficientEvidence("fixture identity unavailable")
+    return grade(
+        scenario,
+        before=evidence.state["before"],
+        after=evidence.state["after"],
+        subject=evidence.subject["execution"],
+        artifacts=evidence.artifacts,
+        events=[Event(**e) for e in evidence.events],
+        usage=evidence.usage,
+        repeat=evidence.repeat,
+        repeat_declared=evidence.repeat_declared,
+        health=evidence.health,
+    )
 

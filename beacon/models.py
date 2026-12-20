@@ -752,11 +752,12 @@ class AssertionResult:
         return asdict(self)
 
 
-EVIDENCE_VERSION = "0.7"
+EVIDENCE_VERSION = "0.8"
 """
 The version stamped on bundles this build writes.
 
-0.7 separates run health from the subject result and retains observed violations
+0.8 records every internal pass and requires completed observations for shape
+comparisons. 0.7 separates run health from the subject result and retains observed violations
 when a run is interrupted. 0.6 added required comparison provenance. The version
 also moves when the same bundle content would resolve to a different verdict, so
 that a reader can tell which rule produced one. 0.3 is where `input_required`
@@ -867,17 +868,16 @@ class Evidence:
     usage: dict[str, Any]
     reset_verified: bool
     limitations: list[str]
-    #: Later passes of the same subject on the same input, for a scenario that
-    #: declared `repeat`. Empty for every other scenario, which is all but one
-    #: of them. Recorded because a verdict about two passes that only stores
-    #: one of them cannot be re-derived by the person reading it — and
-    #: `conformance/regrade.py` would report it unmeasured.
+    #: In 0.8 a repeated scenario records every pass, including the first.
+    #: A single-pass trial uses the top-level observations alone.
     repeat: list[dict[str, Any]] = field(default_factory=list)
     digest: str = ""
     # Absent on older bundles. Keep the existing positional digest argument.
     provenance: dict[str, Any] | None = None
     # Absent before 0.7. A historical reset flag cannot establish run health.
     health: dict[str, Any] | None = None
+    # Older documents stored only surviving extra passes. Never infer a count.
+    repeat_declared: int | None = None
 
     @property
     def healthy(self) -> bool:
@@ -924,4 +924,6 @@ class Evidence:
             del value["provenance"]
         if self.health is None:
             del value["health"]
+        if self.repeat_declared is None:
+            del value["repeat_declared"]
         return value

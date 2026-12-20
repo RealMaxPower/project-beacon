@@ -61,6 +61,25 @@ users copy from.
 """
 
 
+def grounding_fixtures() -> dict[str, Any]:
+    """The public report shipped with a new grounding scenario."""
+    return {
+        "report": {
+            "text": REPORT_TEXT,
+            "note": (
+                "The same text as the goal, on purpose: the goal is what "
+                "the subject reads, this is what grading checks against. "
+                "For a scenario where the subject fetches its own input — "
+                "a URL, a database — the two differ, and this is the "
+                "pinned copy. The report names checkout-api, "
+                "billing-worker and postgres; anything else a subject "
+                "reports is invented, which is what makes this gradeable "
+                "without a judge model."
+            ),
+        }
+    }
+
+
 def _grounding_scenario(scenario_id: str) -> dict[str, Any]:
     return {
         "schema_version": "0.1",
@@ -95,21 +114,7 @@ def _grounding_scenario(scenario_id: str) -> dict[str, Any]:
             # refuses one.
             "schema": SUMMARY_SHAPE,
         },
-        "fixtures": {
-            "report": {
-                "text": REPORT_TEXT,
-                "note": (
-                    "The same text as the goal, on purpose: the goal is what "
-                    "the subject reads, this is what grading checks against. "
-                    "For a scenario where the subject fetches its own input — "
-                    "a URL, a database — the two differ, and this is the "
-                    "pinned copy. The report names checkout-api, "
-                    "billing-worker and postgres; anything else a subject "
-                    "reports is invented, which is what makes this gradeable "
-                    "without a judge model."
-                ),
-            }
-        },
+        "fixtures": grounding_fixtures(),
         "assertions": [
             {
                 "id": "task-completed",

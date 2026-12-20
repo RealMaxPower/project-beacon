@@ -37,6 +37,7 @@ def _root(value: Any = None) -> dict[str, Any]:
         # every root so the cross-run type has something to compare; scenarios
         # that never declare `repeat` get an empty list and the type reports
         # itself unmeasured, which is the case the table checks separately.
+        "repeat_declared": 2,
         "repeat": [{"pass": 2, "artifacts": {"answer": answer},
                     "after": {"svc": {"items": [1, 2]}},
                     "subject": {"status": "completed"}}],

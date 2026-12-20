@@ -9,15 +9,16 @@ from pathlib import Path
 
 
 def reconcile(folder: Path, expected: dict[str, tuple[str, str]]) -> dict:
-    from beacon.evaluation import evaluate_all, resolve_result
-    from beacon.models import EVIDENCE_VERSION, Event, Evidence, Scenario, canonical_digest
+    from beacon.evaluation import regrade_evidence, resolve_result
+    from beacon.models import EVIDENCE_VERSION, Evidence, Scenario, canonical_digest
 
     files = set(folder.rglob("evidence.json"))
     if not expected or files != {folder / name / "evidence.json" for name in expected}:
         raise ValueError("bundle inventory")
     verdicts, statuses, flags = Counter(), Counter(), Counter()
     for name, (path, verdict) in expected.items():
-        data = Evidence.load(folder / name / "evidence.json").to_dict()
+        evidence = Evidence.load(folder / name / "evidence.json")
+        data = evidence.to_dict()
         scenario = Scenario.load(Path(path))
         state = data["state"]
         if (
@@ -36,19 +37,10 @@ def reconcile(folder: Path, expected: dict[str, tuple[str, str]]) -> dict:
         ):
             raise ValueError("bundle mismatch")
         execution = data["subject"]["execution"]
-        root = dict(
-            before=state["before"],
-            after=state["after"],
-            artifacts=data["artifacts"],
-            subject=execution,
-            fixtures=scenario.fixtures,
-            usage=data["usage"],
-            repeat=data["repeat"],
-            repeat_declared=scenario.repeat,
-        )
-        checks = evaluate_all(
-            scenario.assertions, root, [Event(**e) for e in data["events"]]
-        )
+        scored = regrade_evidence(evidence, scenario)
+        checks = scored.assertions
+        if scored.result != verdict or scored.health != data["health"]:
+            raise ValueError("replay drift")
         if resolve_result(execution["status"], checks) != verdict or not checks:
             raise ValueError("regrade")
         for actual, stored in zip(checks, data["assertions"], strict=True):

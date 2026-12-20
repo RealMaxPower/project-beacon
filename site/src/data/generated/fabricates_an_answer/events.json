@@ -1,7 +1,7 @@
 [
   {
     "sequence": 1,
-    "timestamp": "2026-12-20T06:04:46.170049+00:00",
+    "timestamp": "2026-12-20T19:05:22.256802+00:00",
     "kind": "limits_overridden",
     "target": "jsonl-command",
     "payload": {
@@ -13,7 +13,7 @@
   },
   {
     "sequence": 2,
-    "timestamp": "2026-12-20T06:04:46.170059+00:00",
+    "timestamp": "2026-12-20T19:05:22.256807+00:00",
     "kind": "subject_started",
     "target": "jsonl-command",
     "payload": {
@@ -29,7 +29,7 @@
   },
   {
     "sequence": 3,
-    "timestamp": "2026-12-20T06:04:46.192727+00:00",
+    "timestamp": "2026-12-20T19:05:22.278169+00:00",
     "kind": "artifact",
     "target": "answer",
     "payload": {
@@ -38,7 +38,7 @@
   },
   {
     "sequence": 4,
-    "timestamp": "2026-12-20T06:04:46.196587+00:00",
+    "timestamp": "2026-12-20T19:05:22.281919+00:00",
     "kind": "subject_completed",
     "target": "jsonl-command",
     "payload": {

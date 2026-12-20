@@ -21,7 +21,7 @@ from beacon.models import (
 )
 from beacon.outputschema import validate_output
 from beacon.provenance import PROVENANCE_VERSION
-from beacon.usage import UsageRecorder
+from beacon.usage import UsageRecorder, combined_usage
 
 
 MAX_EVIDENCE_BYTES = 8 * 1024 * 1024
@@ -98,7 +98,17 @@ def _schema() -> dict[str, Any]:
     package = Path(__file__).resolve().parent
     installed = package / "builtin_schemas" / "evidence.schema.json"
     source = package.parent / "schemas" / "evidence.schema.json"
-    return json.loads((installed if installed.is_file() else source).read_bytes())
+    schema = json.loads((installed if installed.is_file() else source).read_bytes())
+    # The built-in validator handles a subset of JSON Schema. Expand the three
+    # local references in the bundled schema without reading any external URI.
+    props = schema["properties"]
+    fields = props["repeat"]["items"]["properties"]
+    for name in ("events", "usage", "resets"):
+        node = schema
+        for part in fields[name]["$ref"].removeprefix("#/").split("/"):
+            node = node[part]
+        fields[name] = node
+    return schema
 
 
 def _legacy_schema() -> dict[str, Any]:
@@ -112,7 +122,7 @@ def _legacy_schema() -> dict[str, Any]:
             **{
                 k: {"type": v["type"]}
                 for k, v in props.items()
-                if "type" in v and k not in {"provenance", "health"}
+                if "type" in v and k not in {"provenance", "health", "repeat_declared"}
             },
             "evidence_version": {"type": "string"},
             "result": props["result"],
@@ -133,12 +143,19 @@ def _legacy_schema() -> dict[str, Any]:
 
 
 @cache
-def _provenance_schema() -> dict[str, Any]:
-    """Keep 0.6's nested validation intact without inferring a health record."""
+def _previous_schema(version: str) -> dict[str, Any]:
+    """Both 0.6 and 0.7 recorded only surviving extra passes."""
     schema = _schema()
-    props = dict(schema["properties"], evidence_version={"const": "0.6"})
-    del props["health"]
-    return dict(schema, properties=props, required=[k for k in schema["required"] if k != "health"])
+    props = dict(schema["properties"], evidence_version={"const": version})
+    del props["repeat_declared"]
+    if version == "0.6":
+        del props["health"]
+    item = props["repeat"]["items"]
+    names = ["pass", "artifacts", "after", "subject"]
+    fields = {name: item["properties"][name] for name in names}
+    fields["pass"] = {"type": "integer", "minimum": 2}
+    props["repeat"] = {"type": "array", "items": dict(item, required=names, properties=fields)}
+    return dict(schema, properties=props, required=[k for k in schema["required"] if k in props])
 
 
 def _timestamp(value: str) -> datetime:
@@ -165,7 +182,7 @@ def validate_document(value: dict[str, Any]) -> None:
     version = value.get("evidence_version", "0.1")
     if not isinstance(version, str) or not version:
         raise ValueError("invalid evidence_version")
-    if version not in {EVIDENCE_VERSION, "0.6"} and version not in LEGACY_VERSIONS:
+    if version not in {EVIDENCE_VERSION, "0.6", "0.7"} and version not in LEGACY_VERSIONS:
         raise UnsupportedEvidence(value.get("digest", ""))
     for name in REQUIRED_EVIDENCE_FIELDS:
         if name not in value:
@@ -182,7 +199,7 @@ def validate_document(value: dict[str, Any]) -> None:
                 and revision != PROVENANCE_VERSION
             ):
                 raise UnsupportedEvidence(value.get("digest", ""))
-    schema = _provenance_schema() if version == "0.6" else _schema()
+    schema = _previous_schema(version) if version in {"0.6", "0.7"} else _schema()
     errors = validate_output(value, _legacy_schema() if legacy else schema)
     if errors:
         if all(error.message == "is not an accepted property" for error in errors):
@@ -201,8 +218,66 @@ def validate_document(value: dict[str, Any]) -> None:
         raise ValueError("duplicate assertion id")
     if len(value["state_diff"]["changes"]) != value["state_diff"]["change_count"]:
         raise ValueError("inconsistent change count")
-    if version == EVIDENCE_VERSION:
+    if version in {"0.7", EVIDENCE_VERSION}:
         _validate_health(value)
+    if version == EVIDENCE_VERSION:
+        _validate_passes(value)
+
+
+def _validate_passes(value: dict[str, Any]) -> None:
+    declared = value["repeat_declared"]
+    rows = value["repeat"]
+    health = value["health"]
+    diagnostic = {"setup", "serialization"}.intersection(health["issues"])
+    if diagnostic:
+        if rows or value["assertions"] or value["scenario"]["id"] != "diagnostic":
+            raise ValueError("invalid diagnostic")
+        return
+    if [row["pass"] for row in rows] != (list(range(1, declared + 1)) if declared > 1 else []):
+        raise ValueError("missing or out-of-order pass")
+    if not rows:
+        return
+    first = rows[0]
+    for field, observed in (
+        ("subject", value["subject"]["execution"]),
+        ("before", value["state"]["before"]),
+        ("after", value["state"]["after"]),
+        ("artifacts", value["artifacts"]),
+        ("events", value["events"]),
+    ):
+        if canonical_digest(first[field]) != canonical_digest(observed):
+            raise ValueError("inconsistent first pass")
+    if canonical_digest(combined_usage(rows)) != canonical_digest(value["usage"]):
+        raise ValueError("inconsistent repeat usage")
+    if [r for row in rows for r in row["resets"]] != health["resets"]:
+        raise ValueError("inconsistent repeat cleanup")
+    for row in rows:
+        issues = row["issues"]
+        records = row["resets"]
+        status = row["subject"]["status"]
+        if (
+            (status in UNOBSERVED_ENDINGS) != bool(
+                set(issues) & {"setup", "execution", "missing_artifact", "not_run"}
+            )
+            or ("missing_artifact" in issues and status != "evidence_missing")
+            or ("not_run" in issues and (status != "interrupted" or records))
+        ):
+            raise ValueError("inconsistent pass ending")
+        if (
+            any(r["pass"] != row["pass"] for r in records)
+            or not set(row["before"]) <= {r["service"] for r in records}
+            or ("reset" in issues) != any(r["status"] != "verified" for r in records)
+        ):
+            raise ValueError("inconsistent pass resets")
+        for event in row["events"]:
+            _timestamp(event["timestamp"])
+        if row["pass"] == 1:
+            if not set(issues) <= set(health["issues"]):
+                raise ValueError("inconsistent first pass health")
+        elif (status not in INTENTIONAL_ENDINGS or set(issues) - {"reset"}) and (
+            "repeat" not in health["issues"]
+        ):
+            raise ValueError("missing repeat issue")
 
 
 def _validate_health(value: dict[str, Any]) -> None:
@@ -280,7 +355,8 @@ def write_evidence(evidence: Evidence, run_dir: Path) -> tuple[Path, Path]:
 
 
 def write_diagnostic(
-    run_dir: Path, started_at: str, ending: str, result: str, health: dict[str, Any]
+    run_dir: Path, started_at: str, ending: str, result: str, health: dict[str, Any],
+    repeat_declared: int = 1,
 ) -> tuple[Evidence, Path, Path]:
     """Rebuild from harness-owned scalars only. Do not reuse a failed serializer."""
     status = (
@@ -300,6 +376,7 @@ def write_diagnostic(
     evidence = Evidence(
         evidence_version=EVIDENCE_VERSION,
         run_id=run_dir.name,
+        repeat_declared=repeat_declared,
         started_at=started_at,
         completed_at=utc_now(),
         scenario=dict(
@@ -453,6 +530,18 @@ def render_markdown(evidence: Evidence) -> str:
         issues = ", ".join(evidence.health["issues"])
         summary = "healthy" if evidence.healthy else f"unhealthy ({issues})"
         health.append(f"- **Run health:** {summary}")
+        if evidence.repeat_declared and evidence.repeat_declared > 1:
+            health.append(
+                f"- **Internal passes:** {evidence.repeat_declared} declared, "
+                f"{evidence.usage['calls']} subject calls in total"
+            )
+            for row in evidence.repeat:
+                status = _code_span(row["subject"]["status"])
+                category = ", ".join(row["issues"]) or "no collection errors"
+                health.append(
+                    f"- Pass {row['pass']} ended with {status}, "
+                    f"{row['usage']['calls']} calls, {category}"
+                )
         for record in evidence.health["resets"]:
             name = _code_span(record["service"])
             health.append(f"- Pass {record['pass']} reset for {name}: {record['status']}")

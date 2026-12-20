@@ -103,7 +103,7 @@ class RunHealthTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in e.health["resets"]], ["reset_error"] * 2)
 
     def test_evaluation_exception_is_not_a_failing_behavior(self):
-        with patch("beacon.runner.evaluate_all", side_effect=RuntimeError(CANARY)):
+        with patch("beacon.evaluation.evaluate_all", side_effect=RuntimeError(CANARY)):
             code, _, _ = self.cli()
         self.assertEqual(code, 1)
         e = self.load()

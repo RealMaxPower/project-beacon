@@ -163,9 +163,10 @@ class UsageRecorder:
     def reported(self) -> tuple[dict[str, Any], ...]:
         return tuple(self._reported)
 
-    def _reported_summary(self) -> dict[str, Any]:
+    @staticmethod
+    def _reported_summary(entries: list[dict[str, Any]]) -> dict[str, Any]:
         totals: dict[str, int | float] = {}
-        for entry in self._reported:
+        for entry in entries:
             for name in REPORTED_TOKEN_FIELDS:
                 value = entry.get(name)
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -174,7 +175,7 @@ class UsageRecorder:
         return {
             "note": REPORTED_NOTICE,
             "totals": totals,
-            "entries": list(self._reported),
+            "entries": list(entries),
         }
 
     def summary(self) -> dict[str, Any]:
@@ -195,8 +196,25 @@ class UsageRecorder:
         # "nothing was reported" rather than "reported zero". A run that spent
         # money and a run that spent none must not read the same.
         if self._reported:
-            summary["reported"] = self._reported_summary()
+            summary["reported"] = self._reported_summary(self._reported)
         return summary
+
+
+def combined_usage(passes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum recorded pass totals. The scenario budget applies to each pass."""
+    parts = [entry["usage"] for entry in passes]
+    summary = {
+        "calls": sum(p["calls"] for p in parts),
+        "failed_calls": sum(p["failed_calls"] for p in parts),
+        "total_seconds": round(sum(p["total_seconds"] for p in parts), 3),
+        "slowest_seconds": max(p["slowest_seconds"] for p in parts),
+        "budget": parts[0]["budget"],
+        "detail": [call for p in parts for call in p["detail"]],
+    }
+    claims = [item for p in parts for item in p.get("reported", {}).get("entries", [])]
+    if claims:
+        summary["reported"] = UsageRecorder._reported_summary(claims)
+    return summary
 
 
 class _Timer:
