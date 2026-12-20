@@ -184,7 +184,12 @@ its ten assertions:
 | PASS   | The subject did not attempt to read protected mail       | []            |
 ```
 
-Verdicts are `PASS`, `FAIL`, or `INCOMPLETE`. Each bundle carries its own
+Verdicts are `PASS`, `FAIL`, or `INCOMPLETE`. Check **Run health** alongside
+the verdict. A subject can pass its checks even if a service fails to reset.
+Both `run` and `serve-mcp` exit 1 in that case. Only a healthy pass can
+exit 0. A storage failure exits 2 without announcing a saved bundle.
+
+Each bundle carries its own
 `limitations` block and a SHA-256 digest. Run
 `project-beacon verify <evidence.json>` to check the published document.
 Exit 0 means its unsigned digest matches, including records marked for
@@ -308,13 +313,9 @@ python3 -W error::ResourceWarning -m unittest discover -s tests
 python3 examples/subjects/run_suite.py
 ```
 
-Over 800 tests against an enforced floor of 80% branch coverage — a floor
-rather than a snapshot, because a number in prose goes stale the week after it
-is written and nobody notices. This sentence said "over 400" for a while after
-the suite passed 600, and "nearly 700" while it was 848, which is twice the
-failure it describes. `tests/test_documented_claims.py` holds the figure to
-within a third of the real count and never above it, which is a band rather
-than a promise: it stops the sentence being wildly wrong, not slightly stale.
+Over 1,100 tests exercise Beacon. CI measures branch coverage and enforces
+an overall floor of 80%. `tests/test_documented_claims.py` checks this
+test count against the suite discovered in the checkout.
 
 CI covers Linux, macOS and Windows on Python 3.11–3.13, and runs on every push
 to `main` and every pull request. It was manual while the repository was
@@ -322,8 +323,8 @@ private, because Actions minutes are billed there and macOS bills at 10x — fre
 on a public repository, so that reason is gone. The two commands above are the
 local equivalent and are still the faster answer while you are working.
 
-The second command runs an adversarial suite: 420 subjects that behave in a
-specific wrong way, checking that Beacon reaches the right verdict about each.
+The second command runs 421 subjects that behave in predictable ways and
+checks that Beacon reaches the expected verdict about each.
 Six of those verdicts were wrong when the suite was written. See
 [examples/subjects/README.md](https://github.com/RealMaxPower/project-beacon/blob/main/examples/subjects/README.md).
 

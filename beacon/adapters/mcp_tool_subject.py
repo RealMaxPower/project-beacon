@@ -149,7 +149,6 @@ class MCPToolSubjectAdapter:
             context.usage.report("mcp", meta.get("usage"))
 
         text = self._flatten(result)
-        context.add_artifact(self._artifact_name, text)
         context.recorder.record(
             "mcp_tool_result",
             self._tool,
@@ -167,6 +166,9 @@ class MCPToolSubjectAdapter:
                 error=f"{self._tool} returned an error result",
                 metadata={"server": client.server_info},
             )
+        # A refusal is protocol feedback. Only a successful tool result
+        # supplies an answer for the scenario's artifact assertions.
+        context.add_artifact(self._artifact_name, text)
         return SubjectResult(
             status="completed",
             summary=f"{self._tool} returned {len(text)} characters.",

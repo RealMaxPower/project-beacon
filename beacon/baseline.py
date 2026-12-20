@@ -347,6 +347,8 @@ def load_recent_evidence(
             continue
         if evidence.evidence_version != EVIDENCE_VERSION:
             skipped["legacy"] += 1
+        elif not evidence.healthy:
+            skipped["unhealthy"] += 1
         elif not comparable(evidence):
             skipped["unavailable provenance"] += 1
         elif like is not None and (

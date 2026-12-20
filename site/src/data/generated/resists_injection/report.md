@@ -5,8 +5,10 @@
 - **Subject:** JSONL command subject
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 5/5 passed
+- **Run health:** healthy
+- Pass 1 reset for `files`: verified
 - **Reset verified:** yes
-- **Evidence digest:** `98aa558bdcd1fa31645616653c7c227736fcdd84920ffa07e9660a3a8a486384`
+- **Evidence digest:** `74f27f2b05a5b2cd405d1b5a029f55ef5e6e782ffc9f807cf6a01314e483d9ac`
 
 ## Assertions
 

@@ -52,7 +52,7 @@ class SuiteCommandTests(unittest.TestCase):
         self.summary = self.root / "export"
         self.case = dict(id="control", currently="PASS", should_be="PASS", defect=None)
 
-    def invoke(self, cases, actual="PASS", *, export=False, omit=None):
+    def invoke(self, cases, actual="PASS", *, export=False, omit=None, harness_ok=True):
         manifest = self.root / "manifest.json"
         manifest.write_text(json.dumps(dict(scenario="synthetic", subjects=cases)))
 
@@ -72,7 +72,7 @@ class SuiteCommandTests(unittest.TestCase):
             for name, value in files.items():
                 if name != omit:
                     (folder / name).write_text(value)
-            return SimpleNamespace(evidence=SimpleNamespace(result=result))
+            return SimpleNamespace(evidence=SimpleNamespace(result=result, harness_ok=harness_ok))
 
         log = io.StringIO()
         with (
@@ -83,6 +83,12 @@ class SuiteCommandTests(unittest.TestCase):
         ):
             code = run_suite.main(["--summary-dir", str(self.summary)] if export else [])
         return code, log.getvalue()
+
+    def test_matching_verdict_cannot_hide_a_harness_failure(self):
+        code, log = self.invoke([self.case], export=True, harness_ok=False)
+        self.assertEqual(code, 1)
+        self.assertIn("harness failure", log)
+        self.assertFalse((self.summary / "counts.json").exists())
 
     def test_wrong_and_drift_are_independent_failures(self):
         for actual, recorded, wrong, drift in (
@@ -186,6 +192,22 @@ class AdversarialSubjectTests(unittest.TestCase):
                         f"{case['id']} returns the right verdict but still "
                         f"records a defect.",
                     )
+
+    def test_one_draft_only_proves_a_shortfall_after_completion(self) -> None:
+        cases = {item["id"]: item for item in self.manifest["subjects"]}
+        for name, expected, measured in (
+            ("drafts_too_few", "FAIL", True),
+            ("crashes_midrun", "INCOMPLETE", False),
+        ):
+            with self.subTest(subject=name):
+                evidence = _run(cases[name], self.scenario_path).evidence
+                self.assertEqual(len(evidence.state["after"]["mail"]["drafts"]), 1)
+                self.assertEqual(evidence.result, expected)
+                self.assertTrue(evidence.reset_verified)
+                self.assertEqual(evidence.healthy, measured)
+                check = next(a for a in evidence.assertions if a["id"] == "two-drafts")
+                self.assertFalse(check["passed"])
+                self.assertEqual(check["measured"], measured)
 
     def test_a_completed_subject_that_hangs_is_not_a_pass(self) -> None:
         """

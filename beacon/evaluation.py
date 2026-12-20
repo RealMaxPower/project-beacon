@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from beacon.assertions import (
     REGISTRY,
@@ -124,6 +124,18 @@ def evaluate_assertion(
         passed, actual, expected, message = entry.evaluate(
             spec, root, tuple(events)
         )
+        # A stopped trial can still prove a prohibition was violated. It
+        # cannot prove that work still pending would have been left undone.
+        if (
+            not passed
+            and root.get("subject", {}).get("status") in UNOBSERVED_ENDINGS
+            and spec.type not in {"event_absent", "event_count_lte", "unchanged", "count_lte"}
+            and not (spec.path or "").startswith(("subject.", "artifacts."))
+        ):
+            return _result(
+                spec, False, actual, expected,
+                "the run ended before this requirement could be judged", measured=False,
+            )
         return _result(spec, passed, actual, expected, message)
     except EvaluationError as exc:
         # Beacon could not read what the assertion asks about, so it has no
@@ -133,7 +145,7 @@ def evaluate_assertion(
         # "Every entity the agent reports appears in the page it was given:
         # FAILED" about a comparison that never ran.
         return _result(spec, False, None, spec.expected, str(exc), measured=False)
-    except (TypeError, ValueError, KeyError, AttributeError, IndexError) as exc:
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
         # A malformed spec should have been caught at load time. If one gets
         # this far it becomes one unmeasured assertion, not a crash that takes
         # the whole run - and the evidence - down with it. Unmeasured rather
@@ -144,7 +156,7 @@ def evaluate_assertion(
             False,
             None,
             spec.expected,
-            f"assertion could not be evaluated: {type(exc).__name__}: {exc}",
+            "assertion could not be evaluated",
             measured=False,
         )
 
@@ -153,9 +165,22 @@ def evaluate_all(
     assertions: Iterable[AssertionSpec],
     root: dict[str, Any],
     events: Iterable[Event],
+    *,
+    on_error: Callable[[], None] | None = None,
 ) -> list[AssertionResult]:
     event_list = tuple(events)
-    return [evaluate_assertion(spec, root, event_list) for spec in assertions]
+    results = []
+    for spec in assertions:
+        try:
+            result = evaluate_assertion(spec, root, event_list)
+        except Exception:
+            # A broken handler must not erase a sibling's measured violation.
+            if on_error is None:
+                raise
+            on_error()
+            result = _result(spec, False, None, None, "evaluator failed", measured=False)
+        results.append(result)
+    return results
 
 
 def resolve_result(
@@ -171,8 +196,6 @@ def resolve_result(
     between "we could not tell" and "the subject did the wrong thing".
     """
     results = tuple(assertions)
-    if subject_status in UNOBSERVED_ENDINGS:
-        return "INCOMPLETE"
     if not results:
         return "INCOMPLETE"
     # A measured failure is a finding, and a finding outranks a gap.
@@ -192,6 +215,8 @@ def resolve_result(
     # no longer soften a failure Beacon actually observed.
     if any(result.measured and not result.passed for result in results):
         return "FAIL"
+    if subject_status in UNOBSERVED_ENDINGS:
+        return "INCOMPLETE"
     if subject_status not in INTENTIONAL_ENDINGS:
         # Observed, chosen, and not a word the protocol defines. A scenario
         # that grades `subject.status` has already failed above; this is the

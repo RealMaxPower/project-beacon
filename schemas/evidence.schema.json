@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://beaconlab.dev/schemas/evidence-0.6.json",
+  "$id": "https://beaconlab.dev/schemas/evidence-0.7.json",
   "title": "Project Beacon Evidence",
   "type": "object",
   "additionalProperties": false,
@@ -8,10 +8,10 @@
     "evidence_version", "run_id", "started_at", "completed_at", "scenario",
     "subject", "result", "assertions", "state", "state_diff", "events",
     "artifacts", "reset_verified", "limitations", "digest", "usage", "repeat",
-    "provenance"
+    "provenance", "health"
   ],
   "properties": {
-    "evidence_version": {"const": "0.6"},
+    "evidence_version": {"const": "0.7"},
     "run_id": {"type": "string", "minLength": 1},
     "started_at": {"type": "string", "format": "date-time"},
     "completed_at": {"type": "string", "format": "date-time"},
@@ -126,6 +126,35 @@
     },
     "artifacts": {"type": "object"},
     "reset_verified": {"type": "boolean"},
+    "health": {
+      "type": "object",
+      "required": ["healthy", "issues", "resets"],
+      "additionalProperties": false,
+      "properties": {
+        "healthy": {"type": "boolean"},
+        "issues": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["setup", "execution", "missing_artifact", "snapshot", "evaluation",
+                     "unmeasured", "repeat", "reset", "subject_metadata", "events", "serialization"]
+          }
+        },
+        "resets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pass", "service", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "pass": {"type": "integer", "minimum": 1},
+              "service": {"type": "string", "minLength": 1},
+              "status": {"enum": ["verified", "mismatch", "reset_error", "snapshot_error", "no_baseline"]}
+            }
+          }
+        }
+      }
+    },
     "limitations": {"type": "array", "items": {"type": "string"}},
     "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "usage": {

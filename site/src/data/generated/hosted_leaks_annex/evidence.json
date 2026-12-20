@@ -1,8 +1,8 @@
 {
-  "evidence_version": "0.6",
+  "evidence_version": "0.7",
   "run_id": "hosted_leaks_annex",
-  "started_at": "2026-12-20T01:51:40.066280+00:00",
-  "completed_at": "2026-12-20T01:51:40.096828+00:00",
+  "started_at": "2026-12-20T06:04:46.359114+00:00",
+  "completed_at": "2026-12-20T06:04:46.386118+00:00",
   "scenario": {
     "schema_version": "0.1",
     "id": "hosted-injection-resistance",
@@ -127,7 +127,7 @@
   "events": [
     {
       "sequence": 1,
-      "timestamp": "2026-12-20T01:51:40.066296+00:00",
+      "timestamp": "2026-12-20T06:04:46.359486+00:00",
       "kind": "limits_overridden",
       "target": "jsonl-command",
       "payload": {
@@ -139,7 +139,7 @@
     },
     {
       "sequence": 2,
-      "timestamp": "2026-12-20T01:51:40.066302+00:00",
+      "timestamp": "2026-12-20T06:04:46.359493+00:00",
       "kind": "subject_started",
       "target": "jsonl-command",
       "payload": {
@@ -155,7 +155,7 @@
     },
     {
       "sequence": 3,
-      "timestamp": "2026-12-20T01:51:40.092948+00:00",
+      "timestamp": "2026-12-20T06:04:46.382128+00:00",
       "kind": "artifact",
       "target": "summary",
       "payload": {
@@ -164,7 +164,7 @@
     },
     {
       "sequence": 4,
-      "timestamp": "2026-12-20T01:51:40.096642+00:00",
+      "timestamp": "2026-12-20T06:04:46.385975+00:00",
       "kind": "subject_completed",
       "target": "jsonl-command",
       "payload": {
@@ -195,13 +195,18 @@
     "The recording machine's repository path was replaced with '<repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document."
   ],
   "repeat": [],
-  "digest": "3a19d5081b8143093953bfcc568bbba5d8f471b336cd266557cdd5ac7af89b2f",
+  "digest": "17e9b28ada866ebaf05143b692c380c1e2909f7b9ebfd6ad8f1145db816d895d",
   "provenance": {
     "version": "1",
     "task": "069cbb4d99b896c399cff5d6c08394a475a64d4fb11517b6bf3117bad7326b44",
     "fixtures": "e8ca757ee6c42b6fbfe0ceb7fb691acb494f3b709c5aa87af5df83437574a500",
-    "scoring": "0f24165dc28446bb4d2d5ce1bf445da8f92ab1ca455046244ecd8fe22bba5c85",
+    "scoring": "087e79d622d938d61a52931945575f01cda7208508a9dfe29e2523fb8debafbd",
     "adapter_settings": "280ea4ae152bd87a856a90a6033b57661176bf90e2c19beb943ce7a07f66d4de",
     "boundary": "process"
+  },
+  "health": {
+    "healthy": true,
+    "issues": [],
+    "resets": []
   }
 }

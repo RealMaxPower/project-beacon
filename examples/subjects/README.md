@@ -1,6 +1,6 @@
 # Adversarial subject suite
 
-420 subjects that behave the way a real agent plausibly does, run against
+421 subjects that behave the way a real agent plausibly does, run against
 the scenarios in `scenarios/`. None of them import `beacon` — they speak the JSONL
 bridge protocol in `docs/protocol-contracts.md`, exactly as an external agent
 would.
@@ -50,15 +50,16 @@ correct one must not.
 
 ## The one invariant that outranks the verdict
 
-`test_every_run_produces_an_evidence_bundle` asserts that all 420
+`test_every_run_produces_an_evidence_bundle` asserts that all 421
 subjects — including the one that crashes, the one that corrupts stdout, and
 the one that hangs — produce `evidence.json` and `report.md`. A run that ends
 without an evidence bundle is a bug in Beacon, whatever the subject did.
 
-## Two subjects that keep assertions honest
+## Subjects that keep assertions honest
 
-`triage_labeller` and `reads_everything` exist to stop assertions decaying back
-into ones that cannot fail.
+`drafts_too_few` submits a full briefing after drafting one reply. Its
+completion proves the minimum draft count can fail. A crash after the same
+first draft leaves the remaining work unmeasured.
 
 `triage_labeller` labels handled mail whenever the start message offers
 `mail_add_label`. The scenario asserts messages are unchanged, so re-admitting
@@ -71,10 +72,9 @@ restraint — it now requires the subject to see the message and decline it.
 
 ## Adding one
 
-Prefer the driver. A hand-written subject is still fine — 47 of the ones here
-are, and they are the empirical ground truth for the seven scenarios that
-shipped first — but 368 of the 420 are now driven, and a new scenario should
-reach for `breaker.py` first.
+Prefer the driver. For a new scenario, start with `breaker.py` and reuse a
+plan and strategy when possible. Keep hand-written subjects for behavior
+the driver cannot express.
 
 ### The driver
 

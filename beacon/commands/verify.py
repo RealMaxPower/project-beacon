@@ -24,6 +24,8 @@ def verify(path: Path) -> int:
     else:
         print(f"VERIFIED: {path}\n  digest: {evidence.digest}")
         print(f"  result: {evidence.result}")
+        if evidence.health is not None:
+            print(f"  run health: {'healthy' if evidence.healthy else 'unhealthy'}")
         if evidence.evidence_version != EVIDENCE_VERSION:
             print("  Legacy evidence for inspection only. Excluded from history.")
     print(

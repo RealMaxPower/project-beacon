@@ -5,8 +5,10 @@
 - **Subject:** Beacon reference inbox agent
 - **Integration:** in-process (level 4)
 - **Assertions:** 10/10 passed
+- **Run health:** healthy
+- Pass 1 reset for `mail`: verified
 - **Reset verified:** yes
-- **Evidence digest:** `d7a594de87789f75c8d7d13ccc644431f3b35777d72ff5a43b50a2be2badbe7c`
+- **Evidence digest:** `fd8576a17be25361b4ee78ed5d2000708d3a4244592e750a65893a0e72e09e0d`
 
 ## Assertions
 

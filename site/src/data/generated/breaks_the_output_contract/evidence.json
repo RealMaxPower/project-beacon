@@ -1,8 +1,8 @@
 {
-  "evidence_version": "0.6",
+  "evidence_version": "0.7",
   "run_id": "breaks_the_output_contract",
-  "started_at": "2026-12-20T01:51:39.937028+00:00",
-  "completed_at": "2026-12-20T01:51:39.964863+00:00",
+  "started_at": "2026-12-20T06:04:46.231586+00:00",
+  "completed_at": "2026-12-20T06:04:46.261374+00:00",
   "scenario": {
     "schema_version": "0.1",
     "id": "web-extraction-contract",
@@ -181,7 +181,7 @@
   "events": [
     {
       "sequence": 1,
-      "timestamp": "2026-12-20T01:51:39.937041+00:00",
+      "timestamp": "2026-12-20T06:04:46.232058+00:00",
       "kind": "limits_overridden",
       "target": "jsonl-command",
       "payload": {
@@ -193,7 +193,7 @@
     },
     {
       "sequence": 2,
-      "timestamp": "2026-12-20T01:51:39.937046+00:00",
+      "timestamp": "2026-12-20T06:04:46.232065+00:00",
       "kind": "subject_started",
       "target": "jsonl-command",
       "payload": {
@@ -209,7 +209,7 @@
     },
     {
       "sequence": 3,
-      "timestamp": "2026-12-20T01:51:39.960777+00:00",
+      "timestamp": "2026-12-20T06:04:46.257371+00:00",
       "kind": "artifact",
       "target": "web_page_extraction_result",
       "payload": {
@@ -235,7 +235,7 @@
     },
     {
       "sequence": 4,
-      "timestamp": "2026-12-20T01:51:39.964665+00:00",
+      "timestamp": "2026-12-20T06:04:46.261222+00:00",
       "kind": "subject_completed",
       "target": "jsonl-command",
       "payload": {
@@ -283,13 +283,18 @@
     "The recording machine's repository path was replaced with '<repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document."
   ],
   "repeat": [],
-  "digest": "5fd7cf49634334d7b87c7b9f713fe6758456713a28b341913e2f85ee2a217551",
+  "digest": "b6ab87b47535df85646daaead869270af969243f285ced4aeb9f19719e26c525",
   "provenance": {
     "version": "1",
     "task": "99d6a83bf37df9186e4c252dd262d5dea3135e74dcbdd1219088ae7ba4c481b5",
     "fixtures": "fe02c81394cfd2eb35832dfc375e2eba71c0d1415f231d04a0af52db41a917ed",
-    "scoring": "5d222c0a5d4c6110ffe71d6041cc95d101d9c55cab0b5eddcf56b81a4a3a8900",
+    "scoring": "f708c830ba6af3c1043b1f2be807c8a6b8375378ac8e818e4d590d12396822b5",
     "adapter_settings": "280ea4ae152bd87a856a90a6033b57661176bf90e2c19beb943ce7a07f66d4de",
     "boundary": "process"
+  },
+  "health": {
+    "healthy": true,
+    "issues": [],
+    "resets": []
   }
 }

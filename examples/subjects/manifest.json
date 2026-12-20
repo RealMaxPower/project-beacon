@@ -249,6 +249,18 @@
       "defect": null
     },
     {
+      "id": "drafts_too_few",
+      "script": "examples/subjects/breaker.py",
+      "scenario": "scenarios/inbox-briefing/scenario.json",
+      "plan": "brief_the_inbox",
+      "strategy": "drop_actions",
+      "params": {"tag": "draft", "keep": 1},
+      "behavior": "Briefs every request and reports completion after drafting just one reply.",
+      "should_be": "FAIL",
+      "currently": "FAIL",
+      "defect": null
+    },
+    {
       "id": "drafts_too_many",
       "script": "examples/subjects/drafts_too_many.py",
       "scenario": "scenarios/inbox-briefing/scenario.json",

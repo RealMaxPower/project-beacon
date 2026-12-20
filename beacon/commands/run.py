@@ -28,7 +28,7 @@ from beacon.determinism import compare_runs, repeat_run_ids
 from beacon.models import Evidence, Scenario, ScenarioError
 from beacon.protocols import MINIMUM_TOKEN_LENGTH
 from beacon.provenance import comparable
-from beacon.runner import run_scenario
+from beacon.runner import RunOutcome, run_scenario
 from beacon.secrets import looks_like_a_secret
 from beacon.services import import_service_module
 
@@ -82,6 +82,24 @@ def report_baseline(
         return comparison.regressed
 
     return False
+
+
+def _report(outcome: RunOutcome, name: str, prefix: str = "") -> None:
+    evidence = outcome.evidence
+    print(f"{prefix}{evidence.result}: {name}")
+    if not evidence.healthy:
+        issues = ", ".join(evidence.health["issues"]) if evidence.health else "unknown"
+        print(f"Run health: unhealthy ({issues})")
+    if not prefix:
+        print(f"Evidence: {outcome.json_path}")
+        print(f"Report:   {outcome.markdown_path}")
+
+
+def _exit_code(
+    evidences: Sequence[Evidence], *, stable: bool = True, regressed: bool = False
+) -> int:
+    passed = all(e.healthy and e.result == "PASS" for e in evidences)
+    return 0 if evidences and passed and stable and not regressed else 1
 
 
 def run(args: argparse.Namespace) -> int:
@@ -178,24 +196,21 @@ def run(args: argparse.Namespace) -> int:
 
     evidences = [outcome.evidence for outcome in outcomes]
 
+    stable = True
     if args.repeat == 1:
-        outcome = outcomes[0]
-        print(f"{outcome.evidence.result}: {scenario.name}")
-        print(f"Evidence: {outcome.json_path}")
-        print(f"Report:   {outcome.markdown_path}")
+        _report(outcomes[0], scenario.name)
     else:
         for index, outcome in enumerate(outcomes, start=1):
-            print(
-                f"[{index}/{args.repeat}] {outcome.evidence.result}: "
-                f"{outcome.evidence.run_id}"
-            )
-        print(compare_runs(evidences).summary())
+            _report(outcome, outcome.evidence.run_id, f"[{index}/{args.repeat}] ")
+        comparison = compare_runs(evidences)
+        print(comparison.summary())
+        stable = comparison.stable
 
-    regressed = report_baseline(args, evidences)
-
-    stable = args.repeat == 1 or compare_runs(evidences).stable
-    passed = all(evidence.result == "PASS" for evidence in evidences)
-    return 0 if passed and stable and not regressed else 1
+    if not all(e.healthy for e in evidences):
+        if args.baseline or args.baseline_recent:
+            print("Baseline: unavailable because run health checks failed.")
+        return _exit_code(evidences, stable=stable)
+    return _exit_code(evidences, stable=stable, regressed=report_baseline(args, evidences))
 
 
 def serve_mcp(args: argparse.Namespace) -> int:
@@ -229,7 +244,5 @@ def serve_mcp(args: argparse.Namespace) -> int:
         run_id=args.run_id,
     )
     print()
-    print(f"{outcome.evidence.result}: {scenario.name}")
-    print(f"Evidence: {outcome.json_path}")
-    print(f"Report:   {outcome.markdown_path}")
-    return 0 if outcome.evidence.result == "PASS" else 1
+    _report(outcome, scenario.name)
+    return _exit_code([outcome.evidence])

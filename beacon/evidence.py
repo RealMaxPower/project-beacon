@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import tempfile
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -10,12 +12,16 @@ from typing import Any
 
 from beacon.models import (
     EVIDENCE_VERSION,
+    INTENTIONAL_ENDINGS,
     REQUIRED_EVIDENCE_FIELDS,
+    UNOBSERVED_ENDINGS,
     Evidence,
     canonical_digest,
+    utc_now,
 )
 from beacon.outputschema import validate_output
 from beacon.provenance import PROVENANCE_VERSION
+from beacon.usage import UsageRecorder
 
 
 MAX_EVIDENCE_BYTES = 8 * 1024 * 1024
@@ -106,7 +112,7 @@ def _legacy_schema() -> dict[str, Any]:
             **{
                 k: {"type": v["type"]}
                 for k, v in props.items()
-                if "type" in v and k != "provenance"
+                if "type" in v and k not in {"provenance", "health"}
             },
             "evidence_version": {"type": "string"},
             "result": props["result"],
@@ -124,6 +130,15 @@ def _legacy_schema() -> dict[str, Any]:
             },
         },
     }
+
+
+@cache
+def _provenance_schema() -> dict[str, Any]:
+    """Keep 0.6's nested validation intact without inferring a health record."""
+    schema = _schema()
+    props = dict(schema["properties"], evidence_version={"const": "0.6"})
+    del props["health"]
+    return dict(schema, properties=props, required=[k for k in schema["required"] if k != "health"])
 
 
 def _timestamp(value: str) -> datetime:
@@ -145,12 +160,12 @@ def validate_document(value: dict[str, Any]) -> None:
     """Validate structure without filling in any missing fields or coercing types."""
     if not isinstance(value, dict):
         raise ValueError("evidence must be a JSON object")
-    if "provenance" in value and "evidence_version" not in value:
+    if ("provenance" in value or "health" in value) and "evidence_version" not in value:
         raise ValueError("missing evidence_version")
     version = value.get("evidence_version", "0.1")
     if not isinstance(version, str) or not version:
         raise ValueError("invalid evidence_version")
-    if version != EVIDENCE_VERSION and version not in LEGACY_VERSIONS:
+    if version not in {EVIDENCE_VERSION, "0.6"} and version not in LEGACY_VERSIONS:
         raise UnsupportedEvidence(value.get("digest", ""))
     for name in REQUIRED_EVIDENCE_FIELDS:
         if name not in value:
@@ -167,7 +182,8 @@ def validate_document(value: dict[str, Any]) -> None:
                 and revision != PROVENANCE_VERSION
             ):
                 raise UnsupportedEvidence(value.get("digest", ""))
-    errors = validate_output(value, _legacy_schema() if legacy else _schema())
+    schema = _provenance_schema() if version == "0.6" else _schema()
+    errors = validate_output(value, _legacy_schema() if legacy else schema)
     if errors:
         if all(error.message == "is not an accepted property" for error in errors):
             raise UnsupportedEvidence(value.get("digest", ""))
@@ -185,17 +201,152 @@ def validate_document(value: dict[str, Any]) -> None:
         raise ValueError("duplicate assertion id")
     if len(value["state_diff"]["changes"]) != value["state_diff"]["change_count"]:
         raise ValueError("inconsistent change count")
+    if version == EVIDENCE_VERSION:
+        _validate_health(value)
+
+
+def _validate_health(value: dict[str, Any]) -> None:
+    health = value["health"]
+    issues = health["issues"]
+    resets = health["resets"]
+    keys = {(r["pass"], r["service"]) for r in resets}
+    verified = all(r["status"] == "verified" for r in resets)
+    if (
+        len(keys) != len(resets)
+        or verified != value["reset_verified"]
+        or ("reset" in issues) != (not verified)
+    ):
+        raise ValueError("inconsistent service resets")
+    if health["healthy"] != (not issues):
+        raise ValueError("inconsistent run health")
+    if not issues and (
+        value["result"] == "INCOMPLETE"
+        or value["subject"]["execution"]["status"] in UNOBSERVED_ENDINGS
+        or not value["assertions"]
+        or not all(item["measured"] for item in value["assertions"])
+    ):
+        raise ValueError("incomplete measurement marked healthy")
+    if "serialization" in issues or "setup" in issues:
+        return
+    expected = {(1, name) for name in value["state"]["before"]}
+    for entry in value["repeat"]:
+        expected.update((entry["pass"], name) for name in entry["after"])
+    if not expected <= keys or (not issues and expected != keys):
+        raise ValueError("inconsistent service reset inventory")
+
+
+class EvidenceWriteError(OSError):
+    """Storage failed. Never include a private path or device error in CLI output."""
+
+    def __init__(self) -> None:
+        super().__init__("could not save the evidence bundle")
+
+
+def _publish(run_dir: Path, document: dict[str, Any], report: str) -> tuple[Path, Path]:
+    # The workspace already exists. Publish the complete, authoritative JSON
+    # last so a history reader never discovers a half-written bundle.
+    encode = json.JSONEncoder(indent=2, ensure_ascii=False, allow_nan=False).encode
+    payloads = {
+        "events.json": (encode(document["events"]) + "\n").encode(),
+        "report.md": report.encode(),
+        "evidence.json": (encode(document) + "\n").encode(),
+    }
+    if len(payloads["evidence.json"]) > MAX_EVIDENCE_BYTES:
+        raise ValueError("evidence exceeds the byte limit")
+    published = []
+    try:
+        with tempfile.TemporaryDirectory(dir=run_dir, prefix=".bundle-") as temp:
+            staging = Path(temp)
+            for name, payload in payloads.items():
+                (staging / name).write_bytes(payload)
+            for name in payloads:
+                target = run_dir / name
+                if target.exists() or target.is_symlink():
+                    raise FileExistsError
+                os.replace(staging / name, target)
+                published.append(target)
+    except OSError:
+        for path in reversed(published):
+            path.unlink(missing_ok=True)
+        raise EvidenceWriteError() from None
+    return run_dir / "evidence.json", run_dir / "report.md"
 
 
 def write_evidence(evidence: Evidence, run_dir: Path) -> tuple[Path, Path]:
-    json_path = run_dir / "evidence.json"
-    markdown_path = run_dir / "report.md"
-    json_path.write_text(
-        json.dumps(evidence.to_dict(), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    document = evidence.to_dict()
+    _check_bounds(document)
+    validate_document(document)
+    return _publish(run_dir, document, render_markdown(evidence))
+
+
+def write_diagnostic(
+    run_dir: Path, started_at: str, ending: str, result: str, health: dict[str, Any]
+) -> tuple[Evidence, Path, Path]:
+    """Rebuild from harness-owned scalars only. Do not reuse a failed serializer."""
+    status = (
+        ending
+        if ending in INTENTIONAL_ENDINGS | UNOBSERVED_ENDINGS
+        else "unknown_state"
     )
-    markdown_path.write_text(render_markdown(evidence), encoding="utf-8")
-    return json_path, markdown_path
+    resets = [
+        {"pass": row["pass"], "service": f"service-{i}", "status": row["status"]}
+        for i, row in enumerate(health["resets"], 1)
+    ]
+    reason = "Setup failed." if "setup" in health["issues"] else "Serialization failed."
+    notice = (
+        f"Diagnostic only. {reason} Identifiers, assertions, state, "
+        "usage, events and artifacts are omitted. Empty sections are placeholders."
+    )
+    evidence = Evidence(
+        evidence_version=EVIDENCE_VERSION,
+        run_id=run_dir.name,
+        started_at=started_at,
+        completed_at=utc_now(),
+        scenario=dict(
+            id="diagnostic",
+            name="Diagnostic",
+            schema_version="unknown",
+            description="",
+            goal="",
+            output_contract={},
+            limits={},
+            metadata={},
+        ),
+        subject=dict(
+            id="unavailable",
+            execution=dict(status=status, summary="", metadata={}, error=None),
+        ),
+        result=result,
+        assertions=[],
+        artifacts={},
+        events=[],
+        usage=UsageRecorder().summary(),
+        state=dict(
+            before={},
+            after={},
+            before_digest=canonical_digest({}),
+            after_digest=canonical_digest({}),
+        ),
+        state_diff=dict(change_count=0, changes=[]),
+        limitations=[notice],
+        reset_verified=all(row["status"] == "verified" for row in resets),
+        health=dict(healthy=False, issues=health["issues"], resets=resets),
+        provenance=dict(
+            version=PROVENANCE_VERSION,
+            task=None,
+            fixtures=None,
+            scoring=None,
+            adapter_settings=None,
+            boundary="unknown",
+        ),
+    )
+    document = vars(evidence).copy()
+    evidence.digest = document["digest"] = canonical_digest(document)
+    report = (
+        f"# Beacon diagnostic: {result}\n\nRun health: unhealthy\n\n{notice}\n\n"
+        f"Subject ending: {status}\n\nEvidence digest: `{evidence.digest}`\n"
+    )
+    return evidence, *_publish(run_dir, document, report)
 
 
 def _fenced(content: Any) -> str:
@@ -297,6 +448,14 @@ def _bullet(value: Any) -> str:
 
 def render_markdown(evidence: Evidence) -> str:
     passed = sum(1 for item in evidence.assertions if item["passed"])
+    health = []
+    if evidence.health:
+        issues = ", ".join(evidence.health["issues"])
+        summary = "healthy" if evidence.healthy else f"unhealthy ({issues})"
+        health.append(f"- **Run health:** {summary}")
+        for record in evidence.health["resets"]:
+            name = _code_span(record["service"])
+            health.append(f"- Pass {record['pass']} reset for {name}: {record['status']}")
     lines = [
         f"# Beacon evidence: {evidence.result}",
         "",
@@ -306,6 +465,7 @@ def render_markdown(evidence: Evidence) -> str:
         f"- **Integration:** {evidence.subject.get('adapter', 'unknown')} "
         f"(level {evidence.subject.get('integration_level', 'unknown')})",
         f"- **Assertions:** {passed}/{len(evidence.assertions)} passed",
+        *health,
         f"- **Reset verified:** {'yes' if evidence.reset_verified else 'no'}",
         f"- **Evidence digest:** `{evidence.digest}`",
         "",
@@ -343,6 +503,8 @@ def render_markdown(evidence: Evidence) -> str:
                 f"- `{change['path']}`: {_display(change['before'])} → "
                 f"{_display(change['after'])}"
             )
+    elif evidence.health and "snapshot" in evidence.health["issues"]:
+        lines.append("- State changes could not be fully observed.")
     else:
         lines.append("- No state changes.")
 

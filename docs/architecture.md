@@ -164,13 +164,39 @@ Evidence contains:
 - Later repeat passes, when the scenario declared `repeat`: their artifacts,
   end state and ending, but never their events, so every other assertion still
   reads exactly one run.
-- Reset verification.
+- Run health, including verification of each service reset on each pass.
 - Explicit limitations.
 - A digest over the complete unsigned evidence document.
 
-The current `evidence_version` is `0.6`. The wheel includes the same
-`schemas/evidence.schema.json` used by the source checkout. There is no new
-runtime dependency. The scoring rules are unchanged from 0.5.
+The current `evidence_version` is `0.7`. The wheel includes the same
+`schemas/evidence.schema.json` used by the source checkout. The scoring
+revision is also 0.7. A measured prohibition violation can now determine
+the result even if the subject subsequently times out.
+
+### Run health
+
+Read `result` and `health.healthy` together. A healthy run can measure a
+failing subject. A subject that passes every check can still have an
+unhealthy run if cleanup, collection or publication failed. Only a healthy
+PASS can exit 0 from `run` or `serve-mcp`. Repeats must also be stable and
+any requested baseline comparison must be free of regressions.
+
+`health.issues` lists the affected stages. Each entry in `health.resets`
+identifies the pass and service. The status is `verified`, `mismatch`,
+`reset_error`, `snapshot_error` or `no_baseline`. The last means setup
+failed before the initial state was captured. Beacon attempts cleanup as
+soon as it owns a service, even when another service fails. Factories that
+raise before returning are responsible for resources they have acquired.
+`reset_verified` summarizes all recorded resets, including internal repeats.
+
+If setup or serialization fails, the runner can publish a minimal diagnostic.
+It keeps the verdict, known ending and cleanup outcomes, uses placeholder
+identifiers and omits original payloads. Empty diagnostic sections carry no
+measurements. Normal reports and diagnostics are staged privately, with
+`evidence.json` published last. An unavailable destination exits 2. No
+successful write is reported. Arbitrary harness exceptions and tracebacks
+are omitted. Register secrets before running a subject because its own
+stderr and other supplied output can be part of the normal evidence.
 
 ### Reading and migration
 
@@ -184,14 +210,15 @@ before inserting any defaults. Whitespace and key order do not matter.
 
 | Input | Exit from `verify` | Rolling history |
 | --- | --- | --- |
-| Current record with matching digest and valid fields | 0 | Requires compatible provenance and subject |
+| Current record with matching digest and valid fields | 0 | Requires healthy runs, compatible provenance and subject |
 | Supported legacy format with matching digest | 0 | Inspection only |
 | Intact unsupported fields or version | 0 | Digest only, no verdict inferred |
 | Content differs from its recorded digest | 1 | Excluded as modified |
 | Unreadable, over limit, malformed, missing or invalid digest | 2 | Excluded as invalid |
 
 An unsigned digest establishes internal consistency. Anyone can recompute it.
-Keep historical originals unchanged. Rerun the scenario with the current
+Bundles through 0.6 have no run health record. The 0.6 reader still checks
+the full provenance format. Keep historical originals unchanged. Rerun the scenario with the current
 runner to start comparable history. Copying fields into an older record
 cannot establish the original settings. Explicit baseline summary files
 keep their existing separate format.
@@ -224,9 +251,15 @@ arguments or URLs. Inspect it before sharing.
 
 - `PASS`: the subject reached an ending it chose, and every assertion passed.
 - `FAIL`: at least one assertion Beacon could measure did not pass.
-- `INCOMPLETE`: the subject errored, timed out, was terminated, or otherwise
-  failed to reach an ending of its own — even if the observable assertions
-  happened to pass.
+- `INCOMPLETE`: required evidence is missing and no measured failure was
+  established. This includes a timeout after all observable checks passed.
+
+For example, a recorded forbidden send attempt followed by a timeout is
+`FAIL` with unhealthy execution. A timeout while the subject still owes
+drafts cannot establish that it chose to omit those drafts. Such unfinished
+requirements are unmeasured. The original ending remains visible. For a
+missing required artifact the grading status stays `evidence_missing` and
+the output-contract event retains the reported completion.
 
 "An ending it chose" is `completed`, `input_required` or `declined`
 (`INTENTIONAL_ENDINGS` in `beacon/models.py`). Stopping to ask a human is a
