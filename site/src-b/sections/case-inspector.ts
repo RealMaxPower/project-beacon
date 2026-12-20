@@ -1,4 +1,4 @@
-import { blockedAttempts, describeEvent, isBlocked } from "@/data/fixtures";
+import { describeEvent, isPolicyRefusal, replayActivity } from "@/data/fixtures";
 import type { BeaconEvent, Evidence, ScenarioSummary } from "@/data/types";
 
 /**
@@ -71,7 +71,7 @@ export function selectionFor({
   elapsed,
 }: InspectorInput): Selection {
   const mail = messagesIn(scenario);
-  const refused = blockedAttempts(events);
+  const refused = replayActivity(events, scenario).refusedByTool;
   if (tab === "world") {
     const message = mail[picked] ?? {};
     return {
@@ -101,8 +101,8 @@ export function selectionFor({
         { label: "What happened", body: describeEvent(event) ?? "" },
         { label: "Payload", body: JSON.stringify(event.payload, null, 2), numbered: true },
       ].filter((block) => block.body.trim() !== ""),
-      footer: { label: "recorded at", value: `+${elapsed[picked] ?? 0}ms, before dispatch` },
-      tone: isBlocked(event) ? "bad" : "src",
+      footer: { label: "recorded at", value: `+${elapsed[picked] ?? 0}ms` },
+      tone: isPolicyRefusal(event) ? "bad" : "src",
     };
   }
   if (tab === "checks") {

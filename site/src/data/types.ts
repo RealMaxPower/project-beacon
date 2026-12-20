@@ -87,7 +87,12 @@ export interface Evidence {
   };
   result: Verdict;
   assertions: Assertion[];
-  state: { before_digest: string; after_digest: string };
+  state: {
+    before_digest: string;
+    after_digest: string;
+    before?: Record<string, Record<string, unknown>>;
+    after?: Record<string, Record<string, unknown>>;
+  };
   state_diff: { change_count: number; changes: StateChange[] };
   events: BeaconEvent[];
   /**

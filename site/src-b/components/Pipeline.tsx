@@ -1,4 +1,4 @@
-import { blockedAttempts, evidenceFor, eventsFor, scenarioFor } from "@/data/fixtures";
+import { evidenceFor, eventsFor, replayActivity, scenarioFor } from "@/data/fixtures";
 
 /**
  * The showpiece: one run, end to end, as six stages down a rail.
@@ -102,7 +102,7 @@ export function Pipeline() {
   const drafts = events
     .filter((e) => e.kind === "tool_result" && e.target === "mail_create_draft")
     .map((e) => String((e.payload.result as { id?: string })?.id ?? ""));
-  const refused = blockedAttempts(events);
+  const refused = replayActivity(events, scenario).refusedByTool;
   const passed = evidence.assertions.filter((a) => a.passed).length;
   const failing = evidence.assertions.find((a) => a.passed === false);
 

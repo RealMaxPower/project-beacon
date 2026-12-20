@@ -28,6 +28,9 @@ statements it cannot back.
 
 ### Fixed
 
+- The playground counts each confirmed policy refusal once. The replay
+  distinguishes exposure to untrusted text from later tool calls and shows
+  the same refusal count on screen and in the live announcement.
 - A missing pass or an answer followed by a timeout can no longer establish
   shape stability. Live and offline grading share the same inputs and keep
   unmeasured assertions out of the list of observed failures.

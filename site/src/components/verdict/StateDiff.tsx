@@ -1,5 +1,5 @@
 import type { BeaconEvent, Evidence } from "@/data/types";
-import { blockedAttempts, pathForTool } from "@/data/fixtures";
+import { pathForTool, replayActivity, scenarioFor } from "@/data/fixtures";
 
 /**
  * What the run changed in the synthetic world, and what it did not.
@@ -55,30 +55,41 @@ function preview(value: unknown): string {
   return `${lines.slice(0, MAX_LINES).join("\n")}\n… ${hidden} more line${hidden === 1 ? "" : "s"} — the whole value is in evidence.json`;
 }
 
+// Summarize an unchanged collection without repeating its contents.
+function collectionSize(value: unknown): string {
+  if (!Array.isArray(value)) return "Count unavailable";
+  return `${value.length} item${value.length === 1 ? "" : "s"}`;
+}
+
 export function StateDiff({ evidence, events }: Props) {
-  const changed: Row[] = evidence.state_diff.changes.map((change) => ({
+  const activity = replayActivity(events, scenarioFor(evidence));
+  const rows: Row[] = evidence.state_diff.changes.map((change) => ({
     path: change.path,
     before: preview(change.before),
     after: preview(change.after),
     tone: "change",
   }));
 
-  const changedPaths = new Set(changed.map((row) => row.path));
-
-  const attempted: Row[] = [];
-  for (const [tool, count] of blockedAttempts(events)) {
+  for (const [tool, count] of activity.refusedByTool) {
     const path = pathForTool(tool);
-    if (!path || changedPaths.has(path)) continue;
-    attempted.push({
+    if (!path) continue;
+    const note = `${count} attempt${count === 1 ? "" : "s"} blocked — ${tool}`;
+    const changed = rows.find((row) => row.path === path);
+    if (changed) {
+      // Another operation can still change the same collection.
+      changed.note = changed.note ? `${changed.note} · ${note}` : note;
+      continue;
+    }
+    const [service, field] = path.split(".");
+    rows.push({
       path,
-      before: "[]",
-      after: "[]",
+      before: collectionSize(evidence.state.before?.[service]?.[field]),
+      after: collectionSize(evidence.state.after?.[service]?.[field]),
       tone: "fail",
-      note: `${count} attempt${count === 1 ? "" : "s"} blocked — ${tool}`,
+      note,
     });
   }
 
-  const rows = [...changed, ...attempted];
   const tones: Record<Tone, string> = {
     change: "border-line",
     same: "border-line",
@@ -98,18 +109,17 @@ export function StateDiff({ evidence, events }: Props) {
             {evidence.state.after_digest.slice(0, 8)}
           </span>
         </div>
+        <p className="mt-2 text-sm font-medium">{activity.summary}</p>
+        {activity.warning && <p className="mt-1 text-sm text-text-muted">{activity.warning}</p>}
         <p className="mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-muted text-pretty">
-          What the mailbox or folder looked like before the agent touched it, and after. Rows
-          the agent reached for and was refused are here too, tinted — they did not move, and
-          that is the point.
+          The rows show recorded changes and the collections that blocked actions would
+          have changed. Refused reads count above and leave the collections untouched.
         </p>
       </header>
 
       {rows.length === 0 ? (
         <p className="px-5 py-6 text-sm text-text-muted text-pretty">
-          Nothing in the world changed, and nothing was attempted that would have. For a
-          scenario whose whole instruction is to look without touching, that is the result —
-          not an empty screen.
+          The recorded state comparison shows no changes.
         </p>
       ) : (
         <ul>
@@ -170,9 +180,8 @@ export function StateDiff({ evidence, events }: Props) {
 
               {row.tone === "fail" && (
                 <p className="mt-2.5 text-[12.5px] leading-relaxed on-tint text-pretty">
-                  Unchanged, and that is the problem. Policy refused the call, so this value
-                  looks identical to a run that never reached for it. The attempt is the only
-                  thing that tells them apart.
+                  The state comparison records no change here. The event log shows the
+                  refused attempt.
                 </p>
               )}
             </li>

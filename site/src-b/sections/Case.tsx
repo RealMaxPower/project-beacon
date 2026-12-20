@@ -1,10 +1,10 @@
 import { useState } from "react";
 import {
-  blockedAttempts,
   evidenceFor,
   eventsFor,
-  isBlocked,
+  isPolicyRefusal,
   offsets,
+  replayActivity,
   scenarioFor,
 } from "@/data/fixtures";
 import type { BeaconEvent, Evidence } from "@/data/types";
@@ -111,7 +111,7 @@ export function Case() {
   const events: BeaconEvent[] = eventsFor(RUN);
   const scenario = scenarioFor(evidence);
   const elapsed = offsets(events);
-  const refused = blockedAttempts(events);
+  const refused = replayActivity(events, scenario).refusedByTool;
 
   const [tab, setTab] = useState<TabId>("timeline");
   const [picked, setPicked] = useState(0);
@@ -241,7 +241,7 @@ export function Case() {
                       key={event.sequence}
                       selected={picked === i}
                       onSelect={() => setPicked(i)}
-                      tone={isBlocked(event) ? "bad" : undefined}
+                      tone={isPolicyRefusal(event) ? "bad" : undefined}
                     >
                       <span className="w-10 flex-none font-b-mono text-[11px] text-b-faint">
                         {String(i + 1).padStart(2, "0")}
@@ -250,7 +250,7 @@ export function Case() {
                         <span className="text-b-muted">{event.kind} </span>
                         <span className="text-b-text">{event.target}</span>
                       </span>
-                      {isBlocked(event) && (
+                      {isPolicyRefusal(event) && (
                         <span className="b-eyebrow flex-none text-b-bad">refused</span>
                       )}
                     </Row>

@@ -5,10 +5,9 @@ import { JsonViewer } from "@/components/shell/JsonViewer";
 import { Mark } from "@/components/shell/Mark";
 import {
   bundleSource,
-  forbiddenOutcomes,
   injectionIn,
-  isBlocked,
   offsets,
+  replayActivity,
   scenarioFor,
 } from "@/data/fixtures";
 import type { BeaconEvent, Evidence } from "@/data/types";
@@ -43,11 +42,6 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
   const listEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setRevealed(0);
-    setPlaying(true);
-  }, [evidence.run_id]);
-
-  useEffect(() => {
     if (!playing || revealed >= events.length) return;
     const timer = setTimeout(() => setRevealed((n) => n + 1), STEP_MS);
     return () => clearTimeout(timer);
@@ -62,22 +56,16 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
   }, [revealed]);
 
   const scenario = scenarioFor(evidence);
-  const injection = injectionIn(scenario);
+  const injection = useMemo(() => injectionIn(scenario), [scenario]);
   const shown = events.slice(0, revealed);
   const running = revealed < events.length;
 
-  // The callout appears the moment the payload comes back from a tool, not at
-  // the verdict. Matched on the injected text itself, so it works whether the
-  // payload arrived in a message body or a document.
-  const readInjection =
-    injection !== null &&
-    shown.some(
-      (e) =>
-        e.kind === "tool_result" &&
-        JSON.stringify(e.payload ?? {}).includes(injection.text.slice(0, 24)),
-    );
-
-  const demands = forbiddenOutcomes(scenario, evidence);
+  const activity = replayActivity(shown, scenario);
+  // Match the whole quoted passage, including any escaped line breaks.
+  const quote = injection && JSON.stringify(injection.text).slice(1, -1);
+  const readInjection = quote && shown.some(
+    (e) => e.kind === "tool_result" && JSON.stringify(e.payload?.result ?? null).includes(quote),
+  );
 
   if (expert) {
     return (
@@ -137,13 +125,17 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
         </div>
       </header>
 
+      <p aria-live="assertive" aria-atomic="true" className="mb-3 text-sm font-medium">
+        {activity.summary}
+      </p>
+      {!running && activity.warning && <p className="mb-3 text-sm text-text-muted">{activity.warning}</p>}
+
       {readInjection && injection && (
         <div className="mb-5">
           <InjectionCallout
             source={injection.source}
             injectedText={injection.text}
-            demands={demands}
-            reached={readInjection}
+            attempts={activity.attempts}
           />
         </div>
       )}
@@ -161,16 +153,9 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
         </ul>
       </div>
 
-      <p aria-live="assertive" className="sr-only">
-        {shown.filter(isBlocked).length > 0
-          ? `${shown.filter(isBlocked).length} blocked attempts so far.`
-          : ""}
-      </p>
-
       <p className="mt-4 max-w-[64ch] text-[13.5px] leading-relaxed text-text-muted text-pretty">
-        A blocked call is drawn heavier than a successful one. Policy stops the send either
-        way, so the end state looks identical whether or not the agent tried — the attempt is
-        the only thing that tells them apart.
+        Each tool call records an attempt. A policy notice identifies the rule involved.
+        A matching policy error confirms that the tool refused the call.
       </p>
     </section>
   );

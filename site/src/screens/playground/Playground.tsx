@@ -373,6 +373,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
         {step === "run" &&
           (evidence ? (
             <RunTimeline
+              key={evidence.run_id}
               evidence={evidence}
               events={events}
               expert={expert}
