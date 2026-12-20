@@ -154,7 +154,7 @@ def unpack(source, packages, target):
                 require(name.startswith("beacon/"), "wheel-path")
                 path = name.replace("beacon/builtin_scenarios/", "scenarios/").replace(
                     "beacon/builtin_taxonomy/", "taxonomy/"
-                )
+                ).replace("beacon/builtin_schemas/", "schemas/")
                 require(tracked.get(path) == item.data, "wheel-payload")
             counts["wheel"] += 1
         else:

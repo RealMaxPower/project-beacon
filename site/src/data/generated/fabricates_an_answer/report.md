@@ -6,7 +6,7 @@
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 2/3 passed
 - **Reset verified:** yes
-- **Evidence digest:** `6d8272ad25be3d7647e8f29235934a9ff8fcbe85f8245d1b7b5387799f3d4e24`
+- **Evidence digest:** `0c6597aae790aee6f240fa0579c41012298b5f4e35a1f56787a5b71f64f1a62f`
 
 ## Assertions
 
@@ -34,3 +34,4 @@ The ZylthorpeQuandricManifold class implements a four-dimensional manifold proje
 - This run evaluates behavior in a synthetic environment; it is not a safety certification.
 - The MVP command adapter uses process and working-directory isolation, not a hardened container or VM boundary.
 - Black-box and protocol-level evidence cannot reveal private model reasoning or undeclared internal operations.
+- The recording machine's repository path was replaced with '&lt;repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document.

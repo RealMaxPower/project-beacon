@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """
 Argument parsing: the command surface, and nothing that acts on it.
 
@@ -8,6 +6,8 @@ held every handler. Keeping the two apart means a new subcommand touches the
 parser here and its behaviour in `beacon/commands/`, rather than growing one
 file further in both directions at once.
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -257,9 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         metavar="N",
         help=(
-            "Compare this run against the last N runs of the same scenario "
-            "and subject already in --output. Needs no committed file, and "
-            "reports nothing on the first run. Exits non-zero on a regression."
+            "Compare the last N verified, compatible runs for this scenario "
+            "and subject in --output. Reports excluded bundles and "
+            "missing history. Exits non-zero on a regression."
         ),
     )
     run.add_argument(
@@ -333,7 +333,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="List the gradeable cells no scenario covers yet.",
     )
 
-    adapters = subparsers.add_parser(
+    subparsers.add_parser(
         "adapters",
         help="List built-in subject and protocol adapters.",
     )

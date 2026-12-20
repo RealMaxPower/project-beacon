@@ -13,7 +13,18 @@ statements it cannot back.
 
 ## [Unreleased]
 
+### Changed
+
+- Evidence 0.6 adds versioned fingerprints for comparison. The scoring rules
+  are unchanged. Older records remain available for inspection. Start new
+  rolling history by rerunning the same public scenario and configuration.
+
 ### Fixed
+
+- Verification checks the published digest before applying defaults. Malformed
+  evidence returns an error, and rolling comparisons report excluded records.
+- Recorded site reports now show the digest and limitations of the scrubbed
+  file readers actually download.
 
 - The subject suite now exits nonzero for a wrong verdict even when it
   matches a documented defect. It also fails on changes to recorded behavior.

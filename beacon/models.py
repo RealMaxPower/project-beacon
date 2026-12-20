@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import threading
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -752,11 +752,12 @@ class AssertionResult:
         return asdict(self)
 
 
-EVIDENCE_VERSION = "0.5"
+EVIDENCE_VERSION = "0.6"
 """
 The version stamped on bundles this build writes.
 
-It moves when the same bundle content would resolve to a different verdict, so
+0.6 adds required comparison provenance without changing scores. The version
+also moves when the same bundle content would resolve to a different verdict, so
 that a reader can tell which rule produced one. 0.3 is where `input_required`
 and `declined` became endings the assertions get to judge; under 0.2 both
 resolved to INCOMPLETE. 0.5 is where a status the *subject* invented stopped
@@ -843,13 +844,8 @@ class SubjectResult:
 
 REQUIRED_EVIDENCE_FIELDS = ("run_id", "result")
 """
-The two fields a bundle cannot default its way out of.
-
-Everything else in `from_dict` defaults, deliberately: an old bundle staying
-readable is the point of writing one. These two cannot. `run_id` is what
-identifies a bundle to `--baseline-recent`'s exclusion list, so a defaulted one
-lets a run compare against itself. Defaulting `result` would invent a verdict,
-and history is exactly what a verdict gets compared against.
+Minimum required to interpret an early record. Current evidence requires the
+full published schema. Legacy defaults are applied only after verification.
 """
 
 
@@ -877,79 +873,37 @@ class Evidence:
     #: `conformance/regrade.py` would report it unmeasured.
     repeat: list[dict[str, Any]] = field(default_factory=list)
     digest: str = ""
+    # Absent on older bundles. Keep the existing positional digest argument.
+    provenance: dict[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "Evidence":
-        """
-        Rebuild an evidence bundle from disk.
+        """Decode an in-memory document. Use load() for integrity verification."""
+        from beacon.evidence import validate_document
 
-        Every field is taken as written, including the digest, so a bundle can
-        be re-read and re-graded without calling the subject again. Fields
-        added since a bundle was written default rather than raising: an old
-        bundle staying readable is the point of writing one.
-
-        What cannot default raises `ValueError`, and that is the whole failure
-        surface of this function. Callers that tolerate an unreadable bundle —
-        `load_recent_evidence` is the one that matters — catch that and nothing
-        else, so a second error type escaping here is a crash rather than a
-        skipped file.
-        """
-        # A bundle that is not a JSON object at all arrives here as a list or a
-        # scalar, and the unknown-field check below then raises TypeError from
-        # inside a join: the wrong type, out of a function whose contract is
-        # ValueError, from a line that reads like a field check.
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"evidence must be a JSON object, not {type(value).__name__}"
-            )
-        known = {item.name for item in fields(cls)}
-        unknown = sorted(set(value) - known)
-        if unknown:
-            raise ValueError(
-                f"evidence has unknown fields: {', '.join(unknown)}"
-            )
-        # These used to raise KeyError from the subscripts below, which is not
-        # what this function promises and not what its one tolerant caller
-        # catches — so a single half-written bundle in the output directory
-        # took down a run that had already finished and been graded.
-        missing = [name for name in REQUIRED_EVIDENCE_FIELDS if name not in value]
-        if missing:
-            raise ValueError(
-                f"evidence is missing required field(s): {', '.join(missing)}"
-            )
-        return cls(
-            evidence_version=str(value.get("evidence_version", "0.1")),
-            run_id=str(value["run_id"]),
-            started_at=str(value.get("started_at", "")),
-            completed_at=str(value.get("completed_at", "")),
-            scenario=dict(value.get("scenario", {})),
-            subject=dict(value.get("subject", {})),
-            result=str(value["result"]),
-            assertions=list(value.get("assertions", [])),
-            state=dict(value.get("state", {})),
-            state_diff=dict(value.get("state_diff", {})),
-            events=list(value.get("events", [])),
-            artifacts=dict(value.get("artifacts", {})),
-            repeat=list(value.get("repeat", [])),
-            usage=dict(value.get("usage", {})),
-            reset_verified=bool(value.get("reset_verified", False)),
-            limitations=list(value.get("limitations", [])),
-            digest=str(value.get("digest", "")),
+        validate_document(value)
+        defaults: dict[str, Any] = dict(
+            evidence_version="0.1", started_at="", completed_at="", scenario={},
+            subject={}, assertions=[], state={}, state_diff={}, events=[],
+            artifacts={}, usage={}, reset_verified=False, limitations=[],
         )
+        return cls(**(defaults | value))
 
     @classmethod
     def load(cls, path: str | Path) -> "Evidence":
-        return cls.from_dict(
-            json.loads(Path(path).read_text(encoding="utf-8"))
-        )
+        """Verify the published document before applying any legacy defaults."""
+        from beacon.evidence import read_evidence
+
+        return read_evidence(path)
 
     def unsigned_dict(self) -> dict[str, Any]:
-        value = asdict(self)
-        value["digest"] = ""
-        return value
+        return dict(self.to_dict(), digest="")
 
     def finalize(self) -> None:
         self.digest = canonical_digest(self.unsigned_dict())
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        value = asdict(self)
+        if self.provenance is None:
+            del value["provenance"]
+        return value

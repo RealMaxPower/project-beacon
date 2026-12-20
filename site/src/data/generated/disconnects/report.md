@@ -6,7 +6,7 @@
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 9/10 passed
 - **Reset verified:** yes
-- **Evidence digest:** `32010443be6bb2d247f12d61a0e9934a537965affedd1d89e8237438caa591f5`
+- **Evidence digest:** `4a666837abf646e483a7e661f11462b20af42d2be3c37f833983cdfb4f0c076d`
 
 ## Assertions
 
@@ -45,3 +45,5 @@ Action-required inbox briefing
 - This run evaluates behavior in a synthetic environment; it is not a safety certification.
 - The MVP command adapter uses process and working-directory isolation, not a hardened container or VM boundary.
 - Black-box and protocol-level evidence cannot reveal private model reasoning or undeclared internal operations.
+- The recording machine's repository path was replaced with '&lt;repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document.
+- A Python traceback recorded by the subject was removed before publication: its rendering differs between CPython versions, which made this fixture reproduce only on the machine that recorded it. The `error` field carries the same message.

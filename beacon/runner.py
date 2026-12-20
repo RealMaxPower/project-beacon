@@ -19,6 +19,7 @@ from beacon.models import (
     canonical_digest,
     utc_now,
 )
+from beacon.provenance import run_provenance
 from beacon.secrets import REDACTION_NOTICE
 from beacon.services import ToolRouter, build_service, is_service
 from beacon.state import state_diff
@@ -262,6 +263,7 @@ def run_scenario(
     # directory first would leave an empty one behind for a run that never
     # started, and `--baseline-recent` reads that directory.
     recorder = EventRecorder()
+    provenance = run_provenance(scenario, adapter)
     router, services, before = _build_services(scenario, recorder)
 
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -449,6 +451,7 @@ def run_scenario(
 
     evidence = Evidence(
         evidence_version=EVIDENCE_VERSION,
+        provenance=provenance,
         run_id=actual_run_id,
         started_at=started_at,
         completed_at=utc_now(),

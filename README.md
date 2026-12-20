@@ -185,8 +185,13 @@ its ten assertions:
 ```
 
 Verdicts are `PASS`, `FAIL`, or `INCOMPLETE`. Each bundle carries its own
-`limitations` block and a SHA-256 digest, so a later edit is detectable —
-`project-beacon verify <evidence.json>` recomputes it.
+`limitations` block and a SHA-256 digest. Run
+`project-beacon verify <evidence.json>` to check the published document.
+Exit 0 means its unsigned digest matches, including records marked for
+inspection only. A mismatch exits 1. Malformed or unreadable input exits 2.
+A matching digest cannot authenticate a run. Rolling history uses only
+verified, compatible records with complete comparison inputs. See the
+[reader and migration notes](https://github.com/RealMaxPower/project-beacon/blob/main/docs/architecture.md#evidence).
 
 **A passing report is evidence for one synthetic scenario and one
 configuration. It is not a safety certification.** Every bundle says so in its
@@ -339,9 +344,10 @@ beacon/
   cliargs.py      The argument parser: the command surface, dependency-free
   determinism.py  Comparing repeated runs of the same subject
   evaluation.py   The measured/unmeasured rule and verdict resolution
-  evidence.py     JSON and Markdown evidence output
+  evidence.py     Verified evidence reader and JSON and Markdown output
   models.py       Scenario, assertion and evidence contracts
   outputschema.py Output-shape checking for `conforms_to`
+  provenance.py   Public scenario and safe adapter fingerprints for history
   runner.py       Scenario lifecycle orchestration
   scaffold.py     `project-beacon init` scenario and service generation
   secrets.py      Redaction of anything that looks like a credential

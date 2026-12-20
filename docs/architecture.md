@@ -168,11 +168,57 @@ Evidence contains:
 - Explicit limitations.
 - A digest over the complete unsigned evidence document.
 
-The bundle is stamped `evidence_version`, currently `0.5`, and
-`schemas/evidence.schema.json` is the published contract for it.
+The current `evidence_version` is `0.6`. The wheel includes the same
+`schemas/evidence.schema.json` used by the source checkout. There is no new
+runtime dependency. The scoring rules are unchanged from 0.5.
 
-The digest detects accidental or intentional changes but is not yet a
-cryptographic signature tied to a release identity.
+### Reading and migration
+
+Use `Evidence.load(path)` to verify a file. `Evidence.from_dict` checks the
+shape of a document already in memory and does no integrity check. Both
+`verify` and `--baseline-recent` read bounded UTF-8 JSON. The limits are
+8 MiB, 200,000 JSON values including containers, and 96 levels below the
+root. Duplicate object keys, non-finite numbers and invalid Unicode are
+errors. The verifier hashes the parsed document with an empty `digest`,
+before inserting any defaults. Whitespace and key order do not matter.
+
+| Input | Exit from `verify` | Rolling history |
+| --- | --- | --- |
+| Current record with matching digest and valid fields | 0 | Requires compatible provenance and subject |
+| Supported legacy format with matching digest | 0 | Inspection only |
+| Intact unsupported fields or version | 0 | Digest only, no verdict inferred |
+| Content differs from its recorded digest | 1 | Excluded as modified |
+| Unreadable, over limit, malformed, missing or invalid digest | 2 | Excluded as invalid |
+
+An unsigned digest establishes internal consistency. Anyone can recompute it.
+Keep historical originals unchanged. Rerun the scenario with the current
+runner to start comparable history. Copying fields into an older record
+cannot establish the original settings. Explicit baseline summary files
+keep their existing separate format.
+
+### Comparison inputs
+
+The `provenance` object has version 1. Before execution, Beacon compares
+the task (including tools, limits and repeat count), fixtures and assertions
+against the public examples distributed under `scenarios/`. Each matching
+component gets a SHA-256 fingerprint of the public reference. The scoring
+fingerprint also includes the rule revision. Metadata such as author names
+is excluded. Keep private scenarios outside the public example directory.
+
+The adapter fingerprint uses a built-in adapter identifier and its effective
+numeric timeout, message limit and teardown interval where applicable, or
+the reference adapter version. It never hashes an endpoint, display name,
+command line, tool arguments, credentials or environment values. The boundary
+records in-process execution, a child process, a remote service, an external
+host or an unknown adapter. A process still has the host access described
+in the run limitations.
+
+A missing fingerprint is recorded as JSON `null`. Examples include a
+custom task, environment overrides, nonempty MCP arguments, custom origin
+or artifact settings and adapters whose settings Beacon cannot establish.
+These runs are still recorded and verified. They cannot establish a rolling
+comparison. Ordinary evidence can contain input and output text, including
+arguments or URLs. Inspect it before sharing.
 
 ## Result semantics
 

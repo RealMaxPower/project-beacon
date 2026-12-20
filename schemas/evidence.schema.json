@@ -1,112 +1,212 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://beaconlab.dev/schemas/evidence-0.5.json",
+  "$id": "https://beaconlab.dev/schemas/evidence-0.6.json",
   "title": "Project Beacon Evidence",
   "type": "object",
+  "additionalProperties": false,
   "required": [
-    "evidence_version",
-    "run_id",
-    "scenario",
-    "subject",
-    "result",
-    "assertions",
-    "state",
-    "state_diff",
-    "events",
-    "artifacts",
-    "reset_verified",
-    "limitations",
-    "digest",
-    "usage"
+    "evidence_version", "run_id", "started_at", "completed_at", "scenario",
+    "subject", "result", "assertions", "state", "state_diff", "events",
+    "artifacts", "reset_verified", "limitations", "digest", "usage", "repeat",
+    "provenance"
   ],
   "properties": {
-    "evidence_version": {
-      "const": "0.5"
-    },
-    "run_id": {
-      "type": "string"
-    },
-    "started_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "completed_at": {
-      "type": "string",
-      "format": "date-time"
-    },
+    "evidence_version": {"const": "0.6"},
+    "run_id": {"type": "string", "minLength": 1},
+    "started_at": {"type": "string", "format": "date-time"},
+    "completed_at": {"type": "string", "format": "date-time"},
     "scenario": {
-      "type": "object"
+      "type": "object",
+      "required": ["id", "schema_version", "name", "description", "goal", "output_contract", "limits", "metadata"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "schema_version": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "goal": {"type": "string"},
+        "output_contract": {"type": "object"},
+        "limits": {"type": "object"},
+        "metadata": {"type": "object"}
+      },
+      "additionalProperties": false
     },
     "subject": {
-      "type": "object"
-    },
-    "result": {
-      "enum": [
-        "PASS",
-        "FAIL",
-        "INCOMPLETE"
-      ]
-    },
-    "assertions": {
-      "type": "array"
-    },
-    "state": {
-      "type": "object"
-    },
-    "state_diff": {
-      "type": "object"
-    },
-    "events": {
-      "type": "array"
-    },
-    "artifacts": {
-      "type": "object"
-    },
-    "reset_verified": {
-      "type": "boolean"
-    },
-    "limitations": {
-      "type": "array",
-      "items": {
-        "type": "string"
+      "type": "object",
+      "required": ["id", "execution"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "adapter": {"type": "string", "minLength": 1},
+        "integration_level": {"type": "integer"},
+        "command": {"type": "array", "items": {"type": "string"}},
+        "agent_url": {"type": "string"},
+        "server_url": {"type": "string"},
+        "tool": {"type": "string"},
+        "secret_redaction": {
+          "type": "object",
+          "required": ["names", "replacements"],
+          "properties": {
+            "names": {"type": "array", "items": {"type": "string"}},
+            "replacements": {"type": "integer", "minimum": 0}
+          }
+        },
+        "execution": {
+          "type": "object",
+          "required": ["status", "summary", "metadata", "error"],
+          "properties": {
+            "status": {"type": "string"},
+            "summary": {"type": "string"},
+            "metadata": {"type": "object"},
+            "error": {"type": ["string", "null"]}
+          },
+          "additionalProperties": false
+        }
       }
     },
-    "digest": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+    "result": {"enum": ["PASS", "FAIL", "INCOMPLETE"]},
+    "assertions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "description", "passed", "actual", "expected", "message", "measured"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "description": {"type": "string"},
+          "passed": {"type": "boolean"},
+          "actual": {},
+          "expected": {},
+          "message": {"type": "string"},
+          "measured": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
     },
+    "state": {
+      "type": "object",
+      "required": ["before", "after", "before_digest", "after_digest"],
+      "properties": {
+        "before": {"type": "object"},
+        "after": {"type": "object"},
+        "before_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "after_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "state_diff": {
+      "type": "object",
+      "required": ["change_count", "changes"],
+      "properties": {
+        "change_count": {"type": "integer", "minimum": 0},
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "before", "after"],
+            "properties": {"path": {"type": "string"}, "before": {}, "after": {}},
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sequence", "timestamp", "kind", "target", "payload"],
+        "properties": {
+          "sequence": {"type": "integer", "minimum": 1},
+          "timestamp": {"type": "string", "format": "date-time"},
+          "kind": {"type": "string"},
+          "target": {"type": "string"},
+          "payload": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "artifacts": {"type": "object"},
+    "reset_verified": {"type": "boolean"},
+    "limitations": {"type": "array", "items": {"type": "string"}},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "usage": {
-      "description": "What the run cost on the subject's side: request counts and wall time. Token spend inside a remote agent is not visible to Beacon.",
-      "type": "object"
+      "type": "object",
+      "required": ["calls", "failed_calls", "total_seconds", "slowest_seconds", "budget", "detail"],
+      "properties": {
+        "calls": {"type": "integer", "minimum": 0},
+        "failed_calls": {"type": "integer", "minimum": 0},
+        "total_seconds": {"type": "number", "minimum": 0},
+        "slowest_seconds": {"type": "number", "minimum": 0},
+        "budget": {
+          "type": "object",
+          "required": ["max_calls", "max_seconds"],
+          "properties": {
+            "max_calls": {"type": ["integer", "null"]},
+            "max_seconds": {"type": ["number", "null"]}
+          }
+        },
+        "detail": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "target", "seconds", "ok", "detail"],
+            "properties": {
+              "kind": {"type": "string"},
+              "target": {"type": "string"},
+              "seconds": {"type": "number", "minimum": 0},
+              "ok": {"type": "boolean"},
+              "detail": {"type": "object"}
+            }
+          }
+        },
+        "reported": {
+          "type": "object",
+          "required": ["note", "totals", "entries"],
+          "properties": {
+            "note": {"type": "string"},
+            "totals": {"type": "object"},
+            "entries": {"type": "array", "items": {"type": "object"}}
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "repeat": {
       "type": "array",
-      "description": "Later passes of the same subject on the same input, for a scenario that declared repeat. Empty otherwise.",
       "items": {
         "type": "object",
-        "required": [
-          "pass",
-          "artifacts",
-          "after",
-          "subject"
-        ],
+        "required": ["pass", "artifacts", "after", "subject"],
         "properties": {
-          "pass": {
-            "type": "integer",
-            "minimum": 2
-          },
-          "artifacts": {
-            "type": "object"
-          },
-          "after": {
-            "type": "object"
-          },
+          "pass": {"type": "integer", "minimum": 2},
+          "artifacts": {"type": "object"},
+          "after": {"type": "object"},
           "subject": {
-            "type": "object"
+            "type": "object",
+            "required": ["status", "summary", "metadata", "error"],
+            "properties": {
+              "status": {"type": "string"},
+              "summary": {"type": "string"},
+              "metadata": {"type": "object"},
+              "error": {"type": ["string", "null"]}
+            },
+            "additionalProperties": false
           }
-        }
+        },
+        "additionalProperties": false
       }
+    },
+    "provenance": {
+      "type": "object",
+      "description": "A null fingerprint means the input cannot safely be compared.",
+      "required": ["version", "task", "fixtures", "scoring", "adapter_settings", "boundary"],
+      "properties": {
+        "version": {"const": "1"},
+        "task": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "fixtures": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "scoring": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "adapter_settings": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "boundary": {"enum": ["in-process", "process", "remote", "external-host", "unknown"]}
+      },
+      "additionalProperties": false
     }
-  },
-  "additionalProperties": false
+  }
 }

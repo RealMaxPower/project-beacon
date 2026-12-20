@@ -143,7 +143,7 @@ class JSONLCommandAdapter:
             Path(source_dir).resolve() if source_dir else Path.cwd().resolve()
         )
 
-    def _limits(self, context: ExecutionContext) -> tuple[float, int]:
+    def _effective_limits(self, declared: dict[str, Any]) -> tuple[float, int, dict[str, Any]]:
         """
         Resolve the run's budgets, preferring the scenario's declared limits.
 
@@ -152,7 +152,6 @@ class JSONLCommandAdapter:
         A scenario that publishes a limit into its evidence and then runs under
         a different one is misleading about the conditions of the run.
         """
-        declared = context.scenario.limits
         timeout = float(declared.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
         messages = int(
             declared.get("max_protocol_messages", DEFAULT_MAX_PROTOCOL_MESSAGES)
@@ -170,6 +169,20 @@ class JSONLCommandAdapter:
                 "applied": self._max_messages,
             }
             messages = self._max_messages
+        return timeout, messages, overrides
+
+    def comparison_settings(self, limits: dict[str, Any]) -> dict[str, float] | None:
+        if self._env_passthrough or self._env_secrets:
+            return None
+        timeout, messages, _ = self._effective_limits(limits)
+        return {
+            "timeout_seconds": timeout,
+            "max_protocol_messages": messages,
+            "teardown_seconds": self._teardown_seconds,
+        }
+
+    def _limits(self, context: ExecutionContext) -> tuple[float, int]:
+        timeout, messages, overrides = self._effective_limits(context.scenario.limits)
         if overrides:
             context.recorder.record(
                 "limits_overridden",

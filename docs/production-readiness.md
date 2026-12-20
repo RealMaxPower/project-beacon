@@ -120,16 +120,15 @@ $ project-beacon verify .beacon/runs/run-29c153bbe9f5/evidence.json
 VERIFIED: .beacon/runs/run-29c153bbe9f5/evidence.json
 ```
 
-It exits 1 and reports `MODIFIED` when the document no longer matches its own
-digest, and distinguishes that from a bundle written by a newer Beacon — an
-unknown field means this version cannot interpret the file, which is not the
-same accusation as tampering.
+A matching digest exits 0. Legacy records are marked for inspection only.
+An unsupported version or extension can still pass the digest check without
+Beacon interpreting a verdict. A mismatch reports `MODIFIED` and exits 1.
+Malformed or unreadable files exit 2. The [reader contract](architecture.md#reading-and-migration)
+lists the parsing limits and history rules.
 
-The digest is **unsigned**, and that is the limit worth understanding. It shows
-a bundle was not edited after the run. It does not show which machine produced
-it, or that the run happened at all: whoever holds the file can change it and
-recompute the digest to match. A digest is an integrity check between you and a
-copy of your own evidence, not a claim a third party can rely on.
+The digest is **unsigned**. Anyone with the file can change it and recompute
+the digest. A match cannot establish which machine produced a bundle or
+whether the run happened.
 
 Verification found its first defect immediately. Every bundle published on the
 site failed it, because `site/tools/build_fixtures.py` replaces the recording

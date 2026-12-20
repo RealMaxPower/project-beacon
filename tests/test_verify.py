@@ -4,12 +4,16 @@ import io
 import json
 import tempfile
 import unittest
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from beacon.adapters import ReferenceInboxAdapter
+from beacon.baseline import load_recent_evidence
 from beacon.cli import main
-from beacon.models import Scenario, canonical_digest
+from beacon.evidence import ModifiedEvidence, UnsupportedEvidence, render_markdown
+from beacon.models import Evidence, Scenario, canonical_digest
 from beacon.runner import run_scenario
 
 
@@ -29,16 +33,7 @@ def _verify(path: Path) -> tuple[int, str, str]:
 
 
 class VerifyTests(unittest.TestCase):
-    """
-    The digest was written down for eleven months before anything could check
-    it, which made it decoration: a reader who wanted to act on it had to write
-    the verifier first, and almost nobody does.
-
-    What the command must not do is overstate what it found. A matching digest
-    proves the file was not edited after the run. It does not prove the run
-    happened, or happened here, and a reader who takes "VERIFIED" as either has
-    been misled by the tool rather than by the bundle.
-    """
+    """Verification establishes digest agreement, never authorship or execution."""
 
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -66,11 +61,257 @@ class VerifyTests(unittest.TestCase):
         self.assertIn("VERIFIED", out)
         self.assertIn(self.evidence.digest, out)
 
+    def test_invalid_timestamp_does_not_echo_untrusted_content(self) -> None:
+        bad = self._sealed(lambda d: d.update(started_at="sensitive-field-content"))
+        code, _, err = _verify(bad)
+        self.assertEqual(code, 2)
+        self.assertNotIn("sensitive-field-content", err)
+
+    def test_unidentified_scenario_does_not_claim_a_comparison(self) -> None:
+        source = json.loads(SCENARIO.read_bytes())
+        source["name"] = "Local copy with a different instruction"
+        scenario = self.run_dir / "local.json"
+        scenario.write_text(json.dumps(source), encoding="utf-8")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(
+                main(
+                    [
+                        "run",
+                        str(scenario),
+                        "--output",
+                        str(self.run_dir),
+                        "--baseline-recent",
+                        "1",
+                    ]
+                ),
+                0,
+            )
+        self.assertIn("comparison unavailable", out.getvalue())
+        self.assertNotIn("No change", out.getvalue())
+
     def test_an_edited_bundle_is_reported_and_fails(self) -> None:
         path = self._rewrite("edited.json", lambda d: d.__setitem__("result", "FAIL"))
         code, _, err = _verify(path)
         self.assertEqual(code, 1)
         self.assertIn("MODIFIED", err)
+
+    def test_modified_bundle_cannot_enter_rolling_history(self) -> None:
+        document = self.evidence.to_dict()
+        document["digest"] = "0" * 64
+        self.bundle.write_text(json.dumps(document), encoding="utf-8")
+        history = load_recent_evidence(self.run_dir, like=self.evidence)
+        self.assertEqual([row.run_id for row in history], [])
+
+    def test_null_scenario_is_never_coerced_or_a_traceback(self) -> None:
+        def malformed(document: dict) -> None:
+            document["scenario"] = None
+            document["digest"] = canonical_digest(dict(document, digest=""))
+
+        code, _, err = _verify(self._rewrite("null.json", malformed))
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", err)
+
+    def _sealed(self, mutate) -> Path:
+        def seal(document: dict) -> None:
+            mutate(document)
+            document["digest"] = canonical_digest(dict(document, digest=""))
+
+        return self._rewrite("sealed.json", seal)
+
+    def test_integrity_precedes_all_interpretation(self) -> None:
+        for key, value in (
+            ("scenario", None),
+            ("signature", {}),
+            ("evidence_version", "9.0"),
+        ):
+            with self.subTest(key=key):
+                path = self._rewrite("edit.json", lambda d: d.update({key: value}))
+                with mock.patch.object(
+                    Evidence, "from_dict", side_effect=AssertionError
+                ):
+                    self.assertEqual(_verify(path)[0], 1)
+                    with self.assertRaises(ModifiedEvidence):
+                        Evidence.load(path)
+
+    def test_nested_bad_types_are_errors_even_with_a_matching_digest(self) -> None:
+        for keys, value in (
+            (("run_id",), 0),
+            (("result",), ["PASS"]),
+            (("subject",), []),
+            (("subject", "command"), ["executable", 1]),
+            (("subject", "execution", "metadata"), None),
+            (("scenario", "limits"), []),
+            (("started_at",), "not-a-date"),
+            (("completed_at",), "2026-01-01T01:00:00"),
+            (("state", "before"), "state"),
+            (("state_diff", "changes"), [None]),
+            (("state_diff", "change_count"), True),
+            (("assertions",), {}),
+            (("assertions", 0), None),
+            (("assertions", 0, "id"), []),
+            (("assertions", 0, "passed"), "false"),
+            (("assertions", 0, "measured"), 0),
+            (("events", 0, "target"), 7),
+            (("events", 0, "payload"), []),
+            (("usage", "budget"), []),
+            (("usage", "detail"), [False]),
+            (("repeat",), [{"pass": 2, "subject": {}}]),
+            (("artifacts",), None),
+            (("limitations",), [1]),
+            (("reset_verified",), "yes"),
+            (("provenance",), []),
+            (("provenance", "task"), "short"),
+            (("provenance", "boundary"), ["remote"]),
+        ):
+
+            def corrupt(document: dict) -> None:
+                at = document
+                for key in keys[:-1]:
+                    at = at[key]
+                at[keys[-1]] = value
+
+            with self.subTest(path=keys):
+                path = self._sealed(corrupt)
+                self.assertEqual(_verify(path)[0], 2)
+                with self.assertRaises(ValueError):
+                    Evidence.load(path)
+                with self.assertRaises(ValueError):
+                    Evidence.from_dict(json.loads(path.read_bytes()))
+
+    def test_duplicate_assertions_cannot_weight_a_baseline_twice(self) -> None:
+        path = self._sealed(lambda d: d["assertions"].append(d["assertions"][0]))
+        self.assertEqual(_verify(path)[0], 2)
+
+    def test_unsupported_records_are_digest_only(self) -> None:
+        for mutate in (
+            lambda d: d.update(evidence_version="9.0"),
+            lambda d: d.update(new_field=True),
+            lambda d: d["provenance"].update(version="9"),
+            lambda d: d["assertions"][0].update(new_flag=True),
+        ):
+            path = self._sealed(mutate)
+            code, out, _ = _verify(path)
+            self.assertEqual(code, 0)
+            self.assertIn("Digest only", out)
+            self.assertIn("unsigned", out)
+            self.assertNotIn("result:", out)
+            with self.assertRaises(UnsupportedEvidence):
+                Evidence.load(path)
+
+    def test_boundaries_and_ambiguous_json_are_controlled_errors(self) -> None:
+        path = self.run_dir / "input.json"
+        for data in (
+            b"\xff",
+            b'{"a":1,"a":2}',
+            b'{"outer":{"b":1,"b":1}}',
+            b'{"n":NaN}',
+            b'{"n":1e9999}',
+            b'{"n":Infinity}',
+            b'{"n":' + b"2" * 5000 + b"}",
+            b'{"n":"\\ud800","digest":"' + b"0" * 64 + b'"}',
+            b'{"digest":"invalid"}',
+            b"[" * 5000 + b"]" * 5000,
+        ):
+            path.write_bytes(data)
+            self.assertEqual(_verify(path)[0], 2)
+        size = self.bundle.stat().st_size
+        with mock.patch("beacon.evidence.MAX_EVIDENCE_BYTES", size):
+            self.assertEqual(_verify(self.bundle)[0], 0)
+            path.write_bytes(self.bundle.read_bytes() + b" ")
+            self.assertEqual(_verify(path)[0], 2)
+        for value in ({"k": [0] * 200_000}, "[" * 100 + "0" + "]" * 100):
+            nested = json.loads(value) if isinstance(value, str) else value
+            path = self._sealed(lambda d: d["artifacts"].update(nested=nested))
+            self.assertEqual(_verify(path)[0], 2)
+
+    def test_legacy_goldens_are_checked_before_defaults_and_never_rewritten(
+        self,
+    ) -> None:
+        earliest = self.run_dir / "early.json"
+        earliest.write_bytes(
+            b'{"run_id":"early","result":"PASS","digest":'
+            b'"983e65b56963ce14b6ec66f2e7c405246892c943e63b6b316ba7b47863452530"}'
+        )
+        archived = ROOT / "tests" / "fixtures" / "evidence-0.5.json"
+        self.assertEqual(
+            Evidence.load(archived).digest,
+            "7a0b0dad9ed359c2dc29e650406a3435cb6cca4653ed146260756985a8a7539a",
+        )
+        for path in (earliest, archived):
+            before = path.read_bytes()
+            code, out, _ = _verify(path)
+            self.assertEqual(code, 0)
+            self.assertIn("inspection only", out)
+            self.assertNotIn("provenance", Evidence.load(path).to_dict())
+            self.assertEqual(before, path.read_bytes())
+
+    def test_history_explains_each_exclusion_without_printing_the_document(
+        self,
+    ) -> None:
+        def store(name, data):
+            folder = self.run_dir / name
+            folder.mkdir()
+            (folder / "evidence.json").write_bytes(data)
+
+        store("legacy", (ROOT / "tests/fixtures/evidence-0.5.json").read_bytes())
+        store(
+            "damaged",
+            self._rewrite(
+                "edited.json", lambda d: d.update(result="FAIL")
+            ).read_bytes(),
+        )
+        store("malformed", self._sealed(lambda d: d.update(scenario=None)).read_bytes())
+        store(
+            "future",
+            self._sealed(lambda d: d.update(evidence_version="9.0")).read_bytes(),
+        )
+        store(
+            "unknown",
+            self._sealed(lambda d: d["provenance"].update(task=None)).read_bytes(),
+        )
+        for key in ("task", "fixtures", "scoring", "adapter_settings"):
+            store(
+                key,
+                self._sealed(
+                    lambda d: d["provenance"].update({key: "0" * 64})
+                ).read_bytes(),
+            )
+        counts = Counter()
+        history = load_recent_evidence(
+            self.run_dir, like=self.evidence, exclusions=counts
+        )
+        self.assertEqual([row.run_id for row in history], ["verify"])
+        self.assertEqual(
+            counts,
+            {
+                "invalid": 1,
+                "modified": 1,
+                "unsupported": 1,
+                "legacy": 1,
+                "unavailable provenance": 1,
+                "incompatible": 4,
+            },
+        )
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main(
+                [
+                    "run",
+                    str(SCENARIO),
+                    "--output",
+                    str(self.run_dir),
+                    "--run-id",
+                    "next",
+                    "--baseline-recent",
+                    "10",
+                ]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("excluded 9", out.getvalue())
+        self.assertIn("modified=1", out.getvalue())
+        self.assertIn("last 1 run(s)", out.getvalue())
+        self.assertNotIn("damaged", out.getvalue())
 
     def test_the_edit_that_matters_most_is_caught(self) -> None:
         """
@@ -92,7 +333,9 @@ class VerifyTests(unittest.TestCase):
         """The digest covers the whole document, not just its headline fields."""
 
         def bury(document: dict) -> None:
-            document["assertions"][0]["passed"] = not document["assertions"][0]["passed"]
+            document["assertions"][0]["passed"] = not document["assertions"][0][
+                "passed"
+            ]
 
         self.assertEqual(_verify(self._rewrite("buried.json", bury))[0], 1)
 
@@ -182,6 +425,15 @@ class PublishedBundleTests(unittest.TestCase):
         for path in sorted(self.GENERATED.glob("*/evidence.json")):
             with self.subTest(bundle=path.parent.name):
                 self.assertEqual(_verify(path)[0], 0)
+                published = Evidence.load(path)
+                self.assertEqual(
+                    published.events,
+                    json.loads(path.with_name("events.json").read_bytes()),
+                )
+                self.assertEqual(
+                    render_markdown(published),
+                    path.with_name("report.md").read_text(encoding="utf-8"),
+                )
 
     def test_a_bundle_that_was_edited_says_so(self) -> None:
         """
@@ -197,7 +449,9 @@ class PublishedBundleTests(unittest.TestCase):
         self.assertTrue(edited, "no fixture carries the placeholder any more")
         for path in edited:
             with self.subTest(bundle=path.parent.name):
-                limitations = json.loads(path.read_text(encoding="utf-8"))["limitations"]
+                limitations = json.loads(path.read_text(encoding="utf-8"))[
+                    "limitations"
+                ]
                 self.assertTrue(
                     any("replaced with" in item for item in limitations),
                     "the bundle was edited and does not admit it",

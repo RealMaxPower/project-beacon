@@ -1,9 +1,10 @@
-from __future__ import annotations
-
 """The commands that execute a scenario: `run` and `serve-mcp`."""
+
+from __future__ import annotations
 
 import argparse
 import os
+from collections import Counter
 from typing import Sequence
 
 from beacon.adapters import (
@@ -26,6 +27,7 @@ from beacon.cliargs import split_command
 from beacon.determinism import compare_runs, repeat_run_ids
 from beacon.models import Evidence, Scenario, ScenarioError
 from beacon.protocols import MINIMUM_TOKEN_LENGTH
+from beacon.provenance import comparable
 from beacon.runner import run_scenario
 from beacon.secrets import looks_like_a_secret
 from beacon.services import import_service_module
@@ -53,20 +55,22 @@ def report_baseline(
         return False
 
     if args.baseline_recent:
+        if not comparable(evidences[0]):
+            print("Baseline: comparison unavailable for these inputs or settings.")
+            return False
+        exclusions: Counter[str] = Counter()
         history = load_recent_evidence(
             args.output,
             like=evidences[0],
             exclude_run_ids=[evidence.run_id for evidence in evidences],
             limit=args.baseline_recent,
+            exclusions=exclusions,
         )
+        if exclusions:
+            counts = ", ".join(f"{k}={n}" for k, n in sorted(exclusions.items()))
+            print(f"Baseline: excluded {sum(exclusions.values())} earlier bundle(s) ({counts}).")
         if not history:
-            # The first run of a scenario has nothing to be worse than. Saying
-            # so is better than printing an empty comparison that reads like a
-            # clean bill of health.
-            print(
-                "Baseline: no earlier runs of this scenario and subject in "
-                f"{args.output}. Recording this run as the first."
-            )
+            print("Baseline: no compatible earlier runs. No comparison made.")
             return False
         comparison = compare_to_baseline(
             evidences,
