@@ -13,6 +13,12 @@ statements it cannot back.
 
 ## [Unreleased]
 
+### Fixed
+
+- The subject suite now exits nonzero for a wrong verdict even when it
+  matches a documented defect. It also fails on changes to recorded behavior.
+- The site job now fails when the Markdown tests fail, skip or run no tests.
+
 ## [0.3.1] — 2026-08-30
 
 A patch rather than a minor: nothing here changes what a bundle means, and the

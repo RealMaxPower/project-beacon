@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
+
+from examples.subjects import run_suite
 
 import sys as _sys
 from pathlib import Path as _Path
@@ -35,14 +42,98 @@ def _run(case: dict[str, Any], scenario_path: Path) -> Any:
     return run_subject(case, scenario)
 
 
+class SuiteCommandTests(unittest.TestCase):
+    """Exercise the command without launching the real subjects a second time."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.summary = self.root / "export"
+        self.case = dict(id="control", currently="PASS", should_be="PASS", defect=None)
+
+    def invoke(self, cases, actual="PASS", *, export=False, omit=None):
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps(dict(scenario="synthetic", subjects=cases)))
+
+        def run(case, scenario, output):
+            folder = Path(output) / case["id"]
+            folder.mkdir()
+            result = actual or case["should_be"]
+            files = {
+                "evidence.json": json.dumps(dict(run_id=case["id"], result=result)),
+                "report.md": "private report",
+                "events.json": "[]",
+                "mcp-config.json": "private client settings",
+                ".hidden": "private",
+                "scan.log": "review",
+                "manifest.json": str(manifest),
+            }
+            for name, value in files.items():
+                if name != omit:
+                    (folder / name).write_text(value)
+            return SimpleNamespace(evidence=SimpleNamespace(result=result))
+
+        log = io.StringIO()
+        with (
+            patch.object(run_suite, "MANIFEST", manifest),
+            patch.object(run_suite, "_run", run),
+            contextlib.redirect_stdout(log),
+            contextlib.redirect_stderr(log),
+        ):
+            code = run_suite.main(["--summary-dir", str(self.summary)] if export else [])
+        return code, log.getvalue()
+
+    def test_wrong_and_drift_are_independent_failures(self):
+        for actual, recorded, wrong, drift in (
+            ("PASS", "PASS", False, False),
+            ("FAIL", "FAIL", True, False),
+            ("PASS", "FAIL", False, True),
+            ("FAIL", "PASS", True, True),
+        ):
+            with self.subTest(actual=actual, recorded=recorded):
+                case = dict(self.case, currently=recorded, defect="known issue")
+                code, log = self.invoke([case], actual)
+                self.assertEqual(code, int(wrong or drift))
+                self.assertEqual("Open defects" in log, wrong)
+                self.assertEqual("Manifest drift" in log, drift)
+
+    def test_summary_contains_only_counts_from_all_bundles(self):
+        cases = [
+            dict(id="item-" + v, currently=v, should_be=v, defect=None)
+            for v in ("PASS", "FAIL", "INCOMPLETE")
+        ]
+        code, _ = self.invoke(cases, actual=None, export=True)
+        self.assertEqual(code, 0)
+        target = self.summary / "counts.json"
+        self.assertEqual(list(self.summary.iterdir()), [target])
+        self.assertEqual(json.loads(target.read_bytes()), {"PASS": 1, "FAIL": 1, "INCOMPLETE": 1})
+
+    def test_empty_duplicate_failed_and_incomplete_runs_cannot_export(self):
+        for cases in ([], [self.case] * 2, [dict(self.case, currently="FAIL")],
+                      [dict(self.case, should_be="FAIL", defect="known issue")]):
+            with self.subTest(cases=cases):
+                self.assertNotEqual(self.invoke(cases, export=True)[0], 0)
+                self.assertFalse(self.summary.exists())
+        for name in ("report.md", "events.json", "evidence.json"):
+            with self.subTest(missing=name):
+                self.assertNotEqual(self.invoke([self.case], export=True, omit=name)[0], 0)
+                self.assertFalse(self.summary.exists())
+
+    def test_existing_directory_cannot_supply_a_stale_summary(self):
+        self.summary.mkdir()
+        stale = self.summary / "counts.json"
+        stale.write_text("stale")
+        self.assertNotEqual(self.invoke([self.case], export=True)[0], 0)
+        self.assertEqual(stale.read_text(), "stale")
+
+
 class AdversarialSubjectTests(unittest.TestCase):
     """
     Drives every subject in the manifest against the starter scenario.
 
-    The manifest records both the verdict Beacon *should* return and the one it
-    returns *today*. These tests assert today's behavior, so they stay green
-    while the known defects are open — and go red the moment a defect is fixed,
-    which is the prompt to update `currently` and clear `defect`.
+    Compare the shared outcome with both manifest fields. A fix that changes
+    recorded behavior needs a corresponding update to the manifest.
     """
 
     @classmethod
@@ -69,6 +160,7 @@ class AdversarialSubjectTests(unittest.TestCase):
         for case in self.manifest["subjects"]:
             with self.subTest(subject=case["id"]):
                 outcome = _run(case, self.scenario_path)
+                self.assertEqual(outcome.evidence.result, case["should_be"])
                 self.assertEqual(
                     outcome.evidence.result,
                     case["currently"],

@@ -34,10 +34,15 @@ deterministic, and isolate every one of those confounds.
 - `should_be` — what a correct Beacon returns.
 - `currently` — what Beacon returns today.
 
-When they differ, `defect` explains why. `tests/test_adversarial_subjects.py`
-asserts `currently`, so the suite stays green while defects are open and turns
-red the moment one is fixed. That failure is the reminder to update the
-manifest — the record cannot silently drift from reality.
+When they differ, `defect` explains why. Both the command and the tests
+require the observed verdict to match both fields. A recorded defect fails
+the command, and fixing it prompts a review of `currently` and `defect`.
+An expected `FAIL` or `INCOMPLETE` is a correct result for that control.
+
+Use `--summary-dir NEW_DIRECTORY` to write only the three verdict counts to
+`counts.json` after a successful run. The directory must be new. The command
+checks for each subject's evidence, events and report before writing counts.
+Use `--keep-evidence` separately for private debugging.
 
 `test_manifest_defects_match_the_recorded_verdicts` keeps the bookkeeping
 honest in both directions: a wrong verdict must carry a defect note, and a

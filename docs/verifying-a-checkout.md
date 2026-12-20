@@ -109,25 +109,22 @@ is the one that matters.
 with `-W error::ResourceWarning` on purpose — a leaked subprocess or file
 handle fails the suite rather than printing a warning nobody reads.
 
-**It is a bug if** `run_suite.py` prints anything under "Manifest drift", and
-it exits non-zero when it does. That section means a subject's verdict today is
-not the one the manifest recorded, so the two have parted company and one of
-them is stale — which is the thing that suite exists to catch.
+Check the exit status as well as the tally. The command fails if either
+comparison fails.
 
-"Open defects" is a different section and is not a bug in your checkout. It
-lists subjects whose recorded verdict is not the verdict they *should* get:
-known Beacon defects, each printed with a note saying what is wrong. The suite
-exits zero with them listed, because the manifest's `should_be`/`currently`
-split exists to keep a known-wrong verdict visible while it is being closed.
-The tally above counts them, so it drops below `420/420` while one is open.
+- **Open defects** lists verdicts that differ from `should_be`. A known
+  defect still fails the run, even when the manifest describes it accurately.
+- **Manifest drift** means a verdict differs from `currently`. This can
+  happen after a fix, even with a perfect tally. Review the change in behavior
+  before updating the record.
 
 ---
 
 ## 2 · What CI would have caught
 
-CI runs these across three operating systems and three Python versions. You are
-one machine, so you are covering roughly a ninth of it — worth knowing, not
-worth apologising for.
+CI runs the full matrix on three operating systems with Python 3.11 through
+3.13. Separate Linux smoke checks validate a scenario, run it and verify its
+evidence on Python 3.14 and 3.15.
 
 ```bash
 # The core imports with nothing installed

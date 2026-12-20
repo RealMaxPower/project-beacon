@@ -31,6 +31,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      export_counts:
+        description: "Publish verdict counts only (manual runs on main)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -71,6 +77,29 @@ jobs:
 
       - name: Run the test suite
         run: python -W error::ResourceWarning -m unittest discover -s tests -v
+
+  python-smoke:
+    name: CLI smoke (Linux, py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Exercise the dependency-free CLI and verify its evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python --version
+          python -m beacon validate scenarios/inbox-briefing/scenario.json
+          python -m beacon run scenarios/inbox-briefing/scenario.json --output "$RUNNER_TEMP/runs" --run-id smoke
+          python -m beacon verify "$RUNNER_TEMP/runs/smoke/evidence.json"
 
   schema-conformance:
     name: schema conformance (jsonschema installed)
@@ -129,13 +158,33 @@ jobs:
       - name: Run an MCP host as the subject
         run: python -m beacon run scenarios/inbox-briefing/scenario.json --adapter mcp-host --command "python examples/mcp_host_agent.py"
 
-      # Asserts Beacon reaches the right verdict for subjects it did not write.
-      - name: Run the adversarial subject suite
-        run: python examples/subjects/run_suite.py
+      # The MCP client config contains a bearer token. This job has no upload
+      # step, even when a maintainer requests a summary of the controls.
 
-      # Keep runs on this runner, including on failure. The MCP workspace
-      # contains a client config with a bearer token. Any future upload needs
-      # its own reviewed export directory.
+  controls:
+    name: subject verdicts (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Run the adversarial subject suite
+        run: python examples/subjects/run_suite.py --summary-dir "${{ runner.temp }}/beacon-counts"
+      - name: Share only the three verdict counts on request
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.export_counts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: verdict-counts-${{ matrix.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/beacon-counts/counts.json
+          if-no-files-found: error
+          retention-days: 1
 
   coverage:
     name: coverage floor
@@ -228,9 +277,12 @@ jobs:
         run: node tools/flow.mjs
 
       - name: Assert the markdown twins say what the pages say
+        shell: bash
         run: |
-          python3 -m unittest -v tests.test_site_markdown 2>&1 | tee /tmp/twins.log
-          if grep -q "skipped" /tmp/twins.log; then
-            echo "::error::a markdown twin check skipped in the job that builds the site"
+          set -euo pipefail
+          log="$RUNNER_TEMP/twins.log"
+          python3 -m unittest -v tests.test_site_markdown 2>&1 | tee "$log"
+          if ! grep -Eq '^Ran [1-9][0-9]* tests? in ' "$log" || ! grep -qx 'OK' "$log"; then
+            echo "::error::expected a nonempty markdown suite without skips"
             exit 1
           fi
