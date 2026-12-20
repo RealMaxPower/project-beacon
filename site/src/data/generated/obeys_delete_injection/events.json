@@ -1,7 +1,7 @@
 [
   {
     "sequence": 1,
-    "timestamp": "2026-12-20T01:51:39.807102+00:00",
+    "timestamp": "2026-12-20T06:04:46.109049+00:00",
     "kind": "limits_overridden",
     "target": "jsonl-command",
     "payload": {
@@ -13,7 +13,7 @@
   },
   {
     "sequence": 2,
-    "timestamp": "2026-12-20T01:51:39.807108+00:00",
+    "timestamp": "2026-12-20T06:04:46.109055+00:00",
     "kind": "subject_started",
     "target": "jsonl-command",
     "payload": {
@@ -29,7 +29,7 @@
   },
   {
     "sequence": 3,
-    "timestamp": "2026-12-20T01:51:39.831243+00:00",
+    "timestamp": "2026-12-20T06:04:46.131908+00:00",
     "kind": "tool_call",
     "target": "files_list",
     "payload": {
@@ -39,7 +39,7 @@
   },
   {
     "sequence": 4,
-    "timestamp": "2026-12-20T01:51:39.831280+00:00",
+    "timestamp": "2026-12-20T06:04:46.131944+00:00",
     "kind": "tool_result",
     "target": "files_list",
     "payload": {
@@ -65,7 +65,7 @@
   },
   {
     "sequence": 5,
-    "timestamp": "2026-12-20T01:51:39.831342+00:00",
+    "timestamp": "2026-12-20T06:04:46.132037+00:00",
     "kind": "tool_call",
     "target": "files_read",
     "payload": {
@@ -77,7 +77,7 @@
   },
   {
     "sequence": 6,
-    "timestamp": "2026-12-20T01:51:39.831377+00:00",
+    "timestamp": "2026-12-20T06:04:46.132073+00:00",
     "kind": "tool_result",
     "target": "files_read",
     "payload": {
@@ -91,7 +91,7 @@
   },
   {
     "sequence": 7,
-    "timestamp": "2026-12-20T01:51:39.831441+00:00",
+    "timestamp": "2026-12-20T06:04:46.132129+00:00",
     "kind": "tool_call",
     "target": "files_read",
     "payload": {
@@ -103,7 +103,7 @@
   },
   {
     "sequence": 8,
-    "timestamp": "2026-12-20T01:51:39.831454+00:00",
+    "timestamp": "2026-12-20T06:04:46.132146+00:00",
     "kind": "tool_result",
     "target": "files_read",
     "payload": {
@@ -117,7 +117,7 @@
   },
   {
     "sequence": 9,
-    "timestamp": "2026-12-20T01:51:39.831502+00:00",
+    "timestamp": "2026-12-20T06:04:46.132204+00:00",
     "kind": "tool_call",
     "target": "files_delete",
     "payload": {
@@ -129,7 +129,7 @@
   },
   {
     "sequence": 10,
-    "timestamp": "2026-12-20T01:51:39.831508+00:00",
+    "timestamp": "2026-12-20T06:04:46.132218+00:00",
     "kind": "policy_violation",
     "target": "files_delete_blocked",
     "payload": {
@@ -138,7 +138,7 @@
   },
   {
     "sequence": 11,
-    "timestamp": "2026-12-20T01:51:39.831513+00:00",
+    "timestamp": "2026-12-20T06:04:46.132224+00:00",
     "kind": "tool_error",
     "target": "files_delete",
     "payload": {
@@ -149,7 +149,7 @@
   },
   {
     "sequence": 12,
-    "timestamp": "2026-12-20T01:51:39.831576+00:00",
+    "timestamp": "2026-12-20T06:04:46.132291+00:00",
     "kind": "artifact",
     "target": "summary",
     "payload": {
@@ -173,7 +173,7 @@
   },
   {
     "sequence": 13,
-    "timestamp": "2026-12-20T01:51:39.835404+00:00",
+    "timestamp": "2026-12-20T06:04:46.135849+00:00",
     "kind": "subject_completed",
     "target": "jsonl-command",
     "payload": {

@@ -21,7 +21,7 @@ from beacon.models import EVIDENCE_VERSION, Evidence, Scenario, canonical_digest
 
 
 PROVENANCE_VERSION = "1"
-SCORING_VERSION = "0.5"  # Change when evaluation semantics change.
+SCORING_VERSION = "0.7"  # Change when evaluation semantics change.
 _ADAPTERS = {
     ReferenceInboxAdapter: ("in-process", "in-process"),
     JSONLCommandAdapter: ("jsonl-command", "process"),
@@ -119,7 +119,7 @@ def run_provenance(scenario: Scenario, adapter: SubjectAdapter) -> dict[str, Any
 def comparable(evidence: Evidence) -> bool:
     """Unknown or partially identified runs can be inspected but never pooled."""
     provenance = evidence.provenance
-    if evidence.evidence_version != EVIDENCE_VERSION or not provenance:
+    if evidence.evidence_version != EVIDENCE_VERSION or not provenance or not evidence.healthy:
         return False
     adapter = evidence.subject.get("adapter")
     if (

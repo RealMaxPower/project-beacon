@@ -68,6 +68,7 @@ def run_signature(evidence: Evidence) -> dict[str, Any]:
         "before_state": canonical_digest(state_shape(evidence.state["before"])),
         "after_state": canonical_digest(state_shape(evidence.state["after"])),
         "reset_verified": evidence.reset_verified,
+        "health": evidence.health,
         # `measured` belongs here as much as `passed` does. Without it, an
         # assertion Beacon observed failing and one it could not evaluate at all
         # both serialise as `passed: False`, so a run that found a real defect

@@ -752,11 +752,12 @@ class AssertionResult:
         return asdict(self)
 
 
-EVIDENCE_VERSION = "0.6"
+EVIDENCE_VERSION = "0.7"
 """
 The version stamped on bundles this build writes.
 
-0.6 adds required comparison provenance without changing scores. The version
+0.7 separates run health from the subject result and retains observed violations
+when a run is interrupted. 0.6 added required comparison provenance. The version
 also moves when the same bundle content would resolve to a different verdict, so
 that a reader can tell which rule produced one. 0.3 is where `input_required`
 and `declined` became endings the assertions get to judge; under 0.2 both
@@ -875,6 +876,21 @@ class Evidence:
     digest: str = ""
     # Absent on older bundles. Keep the existing positional digest argument.
     provenance: dict[str, Any] | None = None
+    # Absent before 0.7. A historical reset flag cannot establish run health.
+    health: dict[str, Any] | None = None
+
+    @property
+    def healthy(self) -> bool:
+        return bool(self.health and self.health["healthy"] and self.reset_verified)
+
+    @property
+    def harness_ok(self) -> bool:
+        """Controls can intentionally fail to finish, but Beacon must still work."""
+        return bool(
+            self.health
+            and self.reset_verified
+            and set(self.health["issues"]) <= {"execution", "unmeasured", "missing_artifact"}
+        )
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "Evidence":
@@ -906,4 +922,6 @@ class Evidence:
         value = asdict(self)
         if self.provenance is None:
             del value["provenance"]
+        if self.health is None:
+            del value["health"]
         return value

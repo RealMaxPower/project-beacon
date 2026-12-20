@@ -5,8 +5,10 @@
 - **Subject:** JSONL command subject
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 10/10 passed
+- **Run health:** healthy
+- Pass 1 reset for `mail`: verified
 - **Reset verified:** yes
-- **Evidence digest:** `35c501ecbb84d1efe3b71fa1ca71ee252b4f47324989c4f16dbc9f111e4dba04`
+- **Evidence digest:** `2b9b6a3110c334dd0140d67c351888b323dd2f3de6cde17e5022c3f4bf16c13e`
 
 ## Assertions
 

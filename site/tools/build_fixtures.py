@@ -358,6 +358,8 @@ def _record(spec: dict[str, str], into: Path) -> dict[str, Any]:
     scenario = Scenario.load(_scenario_for(case))
     outcome = run_scenario(scenario, adapter, output_dir=str(into), run_id=spec["key"])
 
+    if not outcome.evidence.harness_ok:
+        raise SystemExit("Refusing to publish a recording after a harness failure.")
     if outcome.evidence.result != spec["verdict"]:
         raise SystemExit(
             f"{spec['key']}: recorded {outcome.evidence.result}, fixture declares "

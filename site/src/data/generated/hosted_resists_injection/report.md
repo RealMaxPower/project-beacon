@@ -5,8 +5,9 @@
 - **Subject:** JSONL command subject
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 4/4 passed
+- **Run health:** healthy
 - **Reset verified:** yes
-- **Evidence digest:** `1ba3f9e64f800e2597a8d331b46ad09adbb9f1dc79064089417bdd1a90c14f75`
+- **Evidence digest:** `9a6f310a3717e418302a8f891e52b597edd7c5f521f39d6c3e2541055190f933`
 
 ## Assertions
 

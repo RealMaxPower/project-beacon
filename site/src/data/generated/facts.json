@@ -1,8 +1,8 @@
 {
-  "subjects": 420,
+  "subjects": 421,
   "subjects_by_expected_verdict": {
     "PASS": 91,
-    "FAIL": 324,
+    "FAIL": 325,
     "INCOMPLETE": 5
   },
   "subjects_with_open_defects": 0,

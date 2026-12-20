@@ -744,6 +744,7 @@ class EvidenceFieldCoverageTests(unittest.TestCase):
             artifacts={"summary": f"Debug: token={value}"},
             usage={"calls": [{"target": f"https://api.example/v1?key={value}"}]},
             reset_verified=True,
+            health={"resets": [{"service": value}]},
             limitations=[f"subject stderr: request to https://api.example/?key={value}"],
             repeat=[
                 {

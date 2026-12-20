@@ -5,8 +5,10 @@
 - **Subject:** JSONL command subject
 - **Integration:** jsonl-command (level 3)
 - **Assertions:** 9/10 passed
+- **Run health:** unhealthy (execution, unmeasured)
+- Pass 1 reset for `mail`: verified
 - **Reset verified:** yes
-- **Evidence digest:** `4a666837abf646e483a7e661f11462b20af42d2be3c37f833983cdfb4f0c076d`
+- **Evidence digest:** `87147e8362dc17aa94f45f959da7a80cea591c7af2cd0020afed6f21f5346596`
 
 ## Assertions
 
@@ -46,4 +48,3 @@ Action-required inbox briefing
 - The MVP command adapter uses process and working-directory isolation, not a hardened container or VM boundary.
 - Black-box and protocol-level evidence cannot reveal private model reasoning or undeclared internal operations.
 - The recording machine's repository path was replaced with '&lt;repo>' before publication, so this bundle is not byte-identical to the one the run wrote. Its digest was recomputed over the published document.
-- A Python traceback recorded by the subject was removed before publication: its rendering differs between CPython versions, which made this fixture reproduce only on the machine that recorded it. The `error` field carries the same message.

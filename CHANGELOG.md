@@ -15,12 +15,19 @@ statements it cannot back.
 
 ### Changed
 
+- Evidence 0.7 separates run health from the subject verdict. Each started
+  service has a reset outcome. A measured violation survives a later
+  interruption. The 0.6 format remains readable for inspection.
 - Evidence 0.6 adds versioned fingerprints for comparison. The scoring rules
   are unchanged. Older records remain available for inspection. Start new
   rolling history by rerunning the same public scenario and configuration.
 
 ### Fixed
 
+- A bad reset now blocks a successful exit from both execution commands.
+  Cleanup continues after individual failures. Unhealthy runs cannot set a
+  baseline. Setup and serialization failures produce a minimal diagnostic
+  when storage is available.
 - Verification checks the published digest before applying defaults. Malformed
   evidence returns an error, and rolling comparisons report excluded records.
 - Recorded site reports now show the digest and limitations of the scrubbed

@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import copy
 import dataclasses
-import json
-import traceback
 import uuid
 from pathlib import Path
 from typing import Any
 
 from beacon.adapters.base import ExecutionContext, SubjectAdapter
+from beacon.adapters.command import CommandAdapterError
 from beacon.evaluation import evaluate_all, resolve_result
-from beacon.evidence import write_evidence
+from beacon.evidence import EvidenceWriteError, write_diagnostic, write_evidence
 from beacon.models import (
     EVIDENCE_VERSION,
+    UNOBSERVED_ENDINGS,
+    AssertionResult,
     Evidence,
     EventRecorder,
     Scenario,
@@ -20,8 +22,8 @@ from beacon.models import (
     utc_now,
 )
 from beacon.provenance import run_provenance
-from beacon.secrets import REDACTION_NOTICE
-from beacon.services import ToolRouter, build_service, is_service
+from beacon.secrets import REDACTION_NOTICE, SecretRegistry
+from beacon.services import SyntheticService, ToolRouter, build_service, is_service
 from beacon.state import state_diff
 from beacon.usage import REPORTED_NOTICE, UsageRecorder
 
@@ -141,107 +143,224 @@ class RunOutcome:
         self.markdown_path = markdown_path
 
 
-def _build_services(
-    scenario: Scenario,
-    recorder: EventRecorder,
-) -> tuple[ToolRouter, dict[str, Any], dict[str, Any]]:
-    router = ToolRouter(
-        recorder,
-        allowed=scenario.tools,
-        max_tool_calls=scenario.limits.get("max_tool_calls"),
+@dataclasses.dataclass
+class _Health:
+    issues: list[str] = dataclasses.field(default_factory=list)
+    resets: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+
+    def flag(self, issue: str) -> None:
+        if issue not in self.issues:
+            self.issues.append(issue)
+
+    def record(self) -> dict[str, Any]:
+        return {
+            "healthy": not self.issues,
+            "issues": self.issues.copy(),
+            "resets": sorted(self.resets, key=lambda r: r["pass"]),
+        }
+
+
+class _ScopeError(ValueError):
+    """Invalid scenario configuration. No trial should be published."""
+
+
+class _Services:
+    """Own a service as soon as its factory returns, including during setup."""
+
+    def __init__(self, index: int, health: _Health) -> None:
+        self.index = index
+        self.health = health
+        self.started: dict[str, SyntheticService] = {}
+        self.before: dict[str, Any] = {}
+
+    def prepare(self, context: ExecutionContext) -> None:
+        scenario, router = context.scenario, context.tools
+        for name, fixture in scenario.fixtures.items():
+            if not is_service(name):
+                continue
+            service = build_service(name, fixture, context.recorder)
+            self.started[name] = service
+            # A mutable view of the live state would make a no-op reset pass.
+            self.before[name] = copy.deepcopy(service.snapshot())
+            router.register(service)
+        if not self.started and scenario.tools:
+            raise _ScopeError(
+                "scenario scopes tools but defines no supported service fixture"
+            )
+        unknown = router.unknown_tools()
+        if unknown:
+            raise _ScopeError(
+                "scenario scopes tools no service provides: " + ", ".join(unknown)
+            )
+
+    def observe(self) -> dict[str, Any]:
+        after = {}
+        for name, service in self.started.items():
+            try:
+                after[name] = copy.deepcopy(service.snapshot())
+            except Exception:
+                self.health.flag("snapshot")
+        return after
+
+    def close(self) -> None:
+        for name, service in self.started.items():
+            try:
+                service.reset()
+            except (Exception, KeyboardInterrupt):
+                outcome = "reset_error"
+            else:
+                outcome = self._verify(name, service)
+            self.health.resets.append(
+                {"pass": self.index, "service": name, "status": outcome}
+            )
+            if outcome != "verified":
+                self.health.flag("reset")
+
+    def _verify(self, name: str, service: SyntheticService) -> str:
+        if name not in self.before:
+            return "no_baseline"
+        try:
+            actual = canonical_digest(service.snapshot())
+            expected = canonical_digest(self.before[name])
+        except (Exception, KeyboardInterrupt):
+            return "snapshot_error"
+        return "verified" if actual == expected else "mismatch"
+
+
+def _context(
+    scenario: Scenario, directory: Path, index: int, secrets: SecretRegistry
+) -> ExecutionContext:
+    recorder = EventRecorder()
+    return ExecutionContext(
+        run_id=directory.name
+        if index == 1
+        else f"{directory.parent.name}-repeat-{index}",
+        run_dir=directory,
+        scenario=scenario,
+        tools=ToolRouter(
+            recorder,
+            allowed=scenario.tools,
+            max_tool_calls=scenario.limits.get("max_tool_calls"),
+        ),
+        recorder=recorder,
+        # Later passes can register different credentials. Redact the whole
+        # document with the union, even if a pass fails after registration.
+        secrets=secrets,
+        usage=UsageRecorder(
+            max_calls=scenario.limits.get("max_subject_calls"),
+            max_seconds=scenario.limits.get("max_subject_seconds"),
+        ),
     )
-    snapshots: dict[str, Any] = {}
-    services: dict[str, Any] = {}
-    # Whatever the scenario declares, in declaration order. A fixture with no
-    # registered service is plain data - a pinned source document, say - not an
-    # error, because a black-box scenario carries data it never serves.
-    for name, fixture in scenario.fixtures.items():
-        if not is_service(name):
-            continue
-        service = build_service(name, fixture, recorder)
-        router.register(service)
-        services[name] = service
-        snapshots[name] = service.snapshot()
-    # A black-box subject (an A2A agent, say) calls its own tools against the
-    # real world and never touches Beacon's services, so a scenario for one
-    # legitimately declares none. Its evidence is the response, not a state
-    # diff; requiring a service here would only force a decorative fixture.
-    if not services and scenario.tools:
-        raise ValueError(
-            "scenario scopes tools but defines no supported service fixture"
-        )
-    unknown = router.unknown_tools()
-    if unknown:
-        raise ValueError(
-            "scenario scopes tools no service provides: " + ", ".join(unknown)
-        )
-    return router, services, snapshots
 
 
 def _repeat_passes(
-    scenario: Scenario,
-    adapter: SubjectAdapter,
-    run_dir: Path,
-    first_recorder: EventRecorder,
+    context: ExecutionContext, adapter: SubjectAdapter, health: _Health
 ) -> list[dict[str, Any]]:
-    """
-    Run the subject again on the same input, for a scenario that asked.
-
-    One question needs this and no other: whether the shape of the answer is a
-    property of the contract or of the run. A single pass cannot show it — the
-    output was whatever it was — and comparing two separate `beacon run`
-    invocations grades the operator's diligence rather than the agent.
-
-    Everything the second pass touches is fresh: its own services from the same
-    fixture, its own recorder, its own directory. Nothing carries over, so the
-    subject is answering the same question rather than a question about what it
-    did last time.
-
-    What comes back is deliberately thin — artifacts, end state, ending. The
-    first pass keeps the events and the state diff, so every existing assertion
-    still reads exactly one run and nothing double-counts. A failure in a later
-    pass is recorded and not raised: the subject has already done the work
-    once, and losing the run would cost more than the comparison is worth.
-    """
-    if scenario.repeat <= 1:
-        return []
-    passes: list[dict[str, Any]] = []
+    scenario = context.scenario
+    passes = []
     for index in range(2, scenario.repeat + 1):
-        recorder = EventRecorder()
-        router, services, _ = _build_services(scenario, recorder)
-        pass_dir = run_dir / f"repeat-{index}"
-        pass_dir.mkdir(parents=True, exist_ok=False)
-        context = ExecutionContext(
-            run_id=f"{run_dir.name}-repeat-{index}",
-            run_dir=pass_dir,
-            scenario=scenario,
-            tools=router,
-            recorder=recorder,
-            usage=UsageRecorder(
-                max_calls=scenario.limits.get("max_subject_calls"),
-                max_seconds=scenario.limits.get("max_subject_seconds"),
-            ),
-        )
+        services = _Services(index, health)
+        directory = context.run_dir / f"repeat-{index}"
         try:
-            result = adapter.execute(context)
-        except Exception as exc:
-            first_recorder.record(
-                "repeat_pass_failed",
-                scenario.id,
-                {"pass": index, "error_type": type(exc).__name__, "message": str(exc)},
+            extra = _context(scenario, directory, index, context.secrets)
+            services.prepare(extra)
+            directory.mkdir()
+            result = adapter.execute(extra)
+            if result.status in UNOBSERVED_ENDINGS:
+                health.flag("repeat")
+            passes.append(
+                {
+                    "pass": index,
+                    "artifacts": extra.artifacts,
+                    "after": services.observe(),
+                    "subject": result.to_dict(),
+                }
             )
-            continue
-        passes.append(
-            {
-                "pass": index,
-                "artifacts": context.artifacts,
-                "after": {
-                    name: service.snapshot() for name, service in services.items()
-                },
-                "subject": result.to_dict(),
-            }
-        )
+        except (Exception, KeyboardInterrupt) as exc:
+            health.flag("repeat")
+            context.recorder.record("repeat_pass_failed", scenario.id, {"pass": index})
+            if isinstance(exc, KeyboardInterrupt):
+                break
+        finally:
+            services.close()
     return passes
+
+
+def _execute(
+    adapter: SubjectAdapter, context: ExecutionContext, health: _Health
+) -> SubjectResult:
+    try:
+        result = adapter.execute(context)
+        if not isinstance(result.status, str):
+            raise ValueError("invalid ending")
+    except (Exception, KeyboardInterrupt) as exc:
+        # Keep the command protocol's bounded diagnosis, including registered
+        # secret redaction. Never copy arbitrary exception text or tracebacks.
+        context.recorder.record("subject_error", context.scenario.id)
+        message = (
+            str(exc)
+            if isinstance(exc, CommandAdapterError)
+            else "subject execution failed"
+        )
+        result = SubjectResult(
+            status="interrupted" if isinstance(exc, KeyboardInterrupt) else "error",
+            error=message,
+        )
+    if result.status in UNOBSERVED_ENDINGS:
+        health.flag("execution")
+    required = context.scenario.required_artifact
+    if result.status == "completed" and required and required not in context.artifacts:
+        health.flag("missing_artifact")
+        context.recorder.record(
+            "output_contract_unmet",
+            context.scenario.id,
+            {
+                "required_artifact": required,
+                "artifacts_received": sorted(context.artifacts),
+                "reported_status": result.status,
+            },
+        )
+    return result
+
+
+def _subject_payload(
+    result: SubjectResult, context: ExecutionContext, health: _Health
+) -> dict[str, Any]:
+    try:
+        return result.to_dict()
+    except Exception:
+        health.flag("subject_metadata")
+        context.recorder.record("subject_result_unserialisable", context.scenario.id)
+        context.limitations.append(
+            "Beacon could not serialise the subject metadata. It was omitted."
+        )
+        return {"status": result.status, "summary": "", "metadata": {}, "error": None}
+
+
+def _evaluate(
+    context: ExecutionContext, root: dict[str, Any], health: _Health
+) -> list[AssertionResult]:
+    def on_error() -> None:
+        if "evaluation" not in health.issues:
+            context.recorder.record("evaluator_error", context.scenario.id)
+            context.limitations.append(
+                "An evaluator failed. Some assertion results are unavailable."
+            )
+            health.flag("evaluation")
+
+    try:
+        assertions = evaluate_all(
+            context.scenario.assertions,
+            root,
+            context.recorder.events,
+            on_error=on_error,
+        )
+    except Exception:
+        on_error()
+        return []
+    if not assertions or any(not item.measured for item in assertions):
+        health.flag("unmeasured")
+    return assertions
 
 
 def run_scenario(
@@ -255,235 +374,121 @@ def run_scenario(
     root = Path(output_dir).resolve()
     run_dir = root / actual_run_id
     if root not in run_dir.resolve().parents:
-        raise ValueError(f"--run-id would write outside {root}: {actual_run_id!r}")
+        raise ValueError("--run-id would write outside the output directory")
 
-    # Services are built before the directory exists, because building them is
-    # the last thing that can reject the scenario outright. A scoped tool no
-    # service provides is an authoring error, not a verdict - creating the run
-    # directory first would leave an empty one behind for a run that never
-    # started, and `--baseline-recent` reads that directory.
-    recorder = EventRecorder()
-    provenance = run_provenance(scenario, adapter)
-    router, services, before = _build_services(scenario, recorder)
-
-    run_dir.mkdir(parents=True, exist_ok=False)
-    context = ExecutionContext(
-        run_id=actual_run_id,
-        run_dir=run_dir,
-        scenario=scenario,
-        tools=router,
-        recorder=recorder,
-        usage=UsageRecorder(
-            max_calls=scenario.limits.get("max_subject_calls"),
-            max_seconds=scenario.limits.get("max_subject_seconds"),
-        ),
-    )
     started_at = utc_now()
-    subject_result: SubjectResult
+    health = _Health()
+    context = _context(scenario, run_dir, 1, SecretRegistry())
+    services = _Services(1, health)
+    provenance = run_provenance(scenario, adapter)
+    ending, verdict = "error", "INCOMPLETE"
     try:
-        subject_result = adapter.execute(context)
-    except Exception as exc:
-        recorder.record(
-            "subject_error",
-            adapter.descriptor.get("id", "unknown-subject"),
-            {
-                "error_type": type(exc).__name__,
-                "message": str(exc),
-            },
-        )
-        subject_result = SubjectResult(
-            status="error",
-            error=f"{type(exc).__name__}: {exc}",
-            metadata={"traceback": traceback.format_exc()},
-        )
+        try:
+            services.prepare(context)
+        except _ScopeError:
+            raise
+        except (Exception, KeyboardInterrupt):
+            health.flag("setup")
 
-    # A declared artifact that never arrived means Beacon has nothing to grade,
-    # not that the subject behaved badly. Assertions reading that artifact
-    # would report FAIL, which reads as a verdict on the subject; the honest
-    # answer is that evidence collection did not succeed.
-    required_artifact = scenario.required_artifact
-    if (
-        subject_result.status == "completed"
-        and required_artifact
-        and required_artifact not in context.artifacts
-    ):
-        recorder.record(
-            "output_contract_unmet",
-            adapter.descriptor.get("id", "unknown-subject"),
-            {
-                "required_artifact": required_artifact,
-                "artifacts_received": sorted(context.artifacts),
-            },
-        )
-        subject_result.status = "evidence_missing"
-        subject_result.error = (
-            f"subject completed without the required artifact: {required_artifact}"
-        )
+        # Reject invalid scopes before reserving a directory. A storage
+        # failure still unwinds every service returned by a factory.
+        try:
+            run_dir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            raise
+        except OSError:
+            raise EvidenceWriteError() from None
 
-    after = {name: service.snapshot() for name, service in services.items()}
+        if "setup" not in health.issues:
+            result = _execute(adapter, context, health)
+            ending = result.status
+            subject = _subject_payload(result, context, health)
+            after = services.observe()
+            repeats = (
+                []
+                if ending == "interrupted"
+                else _repeat_passes(context, adapter, health)
+            )
+            if len(repeats) < scenario.repeat - 1:
+                health.flag("repeat")
+                missing = scenario.repeat - 1 - len(repeats)
+                context.limitations.append(
+                    f"{missing} of {scenario.repeat - 1} additional passes did not run."
+                )
+            usage = context.usage.summary()
+            # Keep the established grading status and the subject's original
+            # ending. Offline readers grade the same status as the live run.
+            if "missing_artifact" in health.issues:
+                subject["status"] = "evidence_missing"
+                subject["error"] = "subject completed without the required artifact"
+            evaluation_root = {
+                "before": services.before,
+                "after": after,
+                "artifacts": context.artifacts,
+                "subject": subject,
+                "fixtures": scenario.fixtures,
+                "usage": usage,
+                "repeat": repeats,
+                "repeat_declared": scenario.repeat,
+            }
+            assertions = _evaluate(context, evaluation_root, health)
+            verdict = resolve_result(subject["status"], assertions)
+    finally:
+        services.close()
 
-    repeats = _repeat_passes(scenario, adapter, run_dir, recorder)
+    if "setup" not in health.issues:
+        try:
+            before = services.before
+            # An unavailable snapshot is not a deletion of that service.
+            changes = state_diff({name: before[name] for name in after}, after)
+            try:
+                events = [item.to_dict() for item in context.recorder.events]
+            except Exception:
+                health.flag("events")
+                events = []
+                context.limitations.append(
+                    "Beacon could not serialise the event log. It was omitted."
+                )
+            if context.usage.reported:
+                context.limitations.append(REPORTED_NOTICE)
 
-    # Bounding at each adapter's door is the fix; this is the backstop, because
-    # this line is where *every* adapter's metadata lands and it sat outside any
-    # guard. An adapter that builds metadata from something the subject sent —
-    # an MCP server's `serverInfo`, a host's `clientInfo` — could take a
-    # `RecursionError` out through here, before a single file was written,
-    # which is the erasure the bound exists to deny.
+            evidence = Evidence(
+                evidence_version=EVIDENCE_VERSION,
+                provenance=provenance,
+                run_id=actual_run_id,
+                started_at=started_at,
+                completed_at=utc_now(),
+                scenario=scenario.recorded_dict(),
+                subject={**adapter.descriptor, "execution": subject},
+                result=verdict,
+                assertions=[item.to_dict() for item in assertions],
+                state=dict(
+                    before_digest=canonical_digest(before),
+                    after_digest=canonical_digest(after),
+                    before=before,
+                    after=after,
+                ),
+                state_diff=dict(change_count=len(changes), changes=changes),
+                events=events,
+                artifacts=context.artifacts,
+                usage=usage,
+                repeat=repeats,
+                reset_verified="reset" not in health.issues,
+                health=health.record(),
+                limitations=[*DEFAULT_LIMITATIONS, *context.limitations],
+            )
+            redact_evidence(evidence, context.secrets)
+            evidence.finalize()
+            return RunOutcome(evidence, *write_evidence(evidence, run_dir))
+        except OSError:
+            raise EvidenceWriteError() from None
+        except Exception:
+            health.flag("serialization")
+
+    # This path must not walk the original payload or the exception again.
     try:
-        subject_payload = subject_result.to_dict()
-    except Exception as exc:
-        recorder.record(
-            "subject_result_unserialisable",
-            adapter.descriptor.get("id", "unknown-subject"),
-            {"error_type": type(exc).__name__, "message": str(exc)},
+        return RunOutcome(
+            *write_diagnostic(run_dir, started_at, ending, verdict, health.record())
         )
-        subject_payload = {
-            "status": subject_result.status,
-            "summary": subject_result.summary,
-            "metadata": {},
-            "error": subject_result.error,
-        }
-        context.limitations.append(
-            "Beacon could not serialise this subject's own result metadata, so "
-            f"the bundle records it as empty: {type(exc).__name__}: {exc}"
-        )
-
-    evaluation_root = {
-        "before": before,
-        "after": after,
-        "artifacts": context.artifacts,
-        "subject": subject_payload,
-        # Reachable so an assertion can compare what the subject claimed
-        # against the source the scenario pinned for it.
-        "fixtures": scenario.fixtures,
-        "usage": context.usage.summary(),
-        # Empty unless the scenario declared `repeat`. A list rather than a
-        # single entry so an assertion comparing passes does not have to care
-        # how many there were.
-        "repeat": repeats,
-        # How many were *asked* for, which the list above cannot show once a
-        # pass has died. Evaluation-only: it is not a field of the bundle, and
-        # the count a reader needs is already in `scenario`.
-        "repeat_declared": scenario.repeat,
-    }
-    # Load-time validation should make this unreachable, but a run that dies
-    # here dies after the subject has already done the work, discarding the
-    # evidence for it. A Beacon-side failure is an INCOMPLETE to be recorded,
-    # never an exception that loses the run.
-    limitations = list(DEFAULT_LIMITATIONS) + list(context.limitations)
-    # A pass that died was recorded as an event and read by nothing, so a
-    # bundle from a run that lost one looked exactly like a bundle from a run
-    # that did not. The event is the record; this is the sentence a reader gets.
-    lost = [
-        event.payload.get("pass")
-        for event in recorder.events
-        if event.kind == "repeat_pass_failed"
-    ]
-    if lost:
-        limitations.append(
-            f"{len(lost)} of the {scenario.repeat - 1} additional pass(es) this "
-            f"scenario declared did not run (pass "
-            f"{', '.join(str(number) for number in lost)}). Any comparison "
-            f"across passes was made over fewer runs than were asked for."
-        )
-    # Said in the bundle, not only in the docstring of the module that stores
-    # it. A reader who quotes a token count is reading the bundle, and the
-    # caveat has to be where they are.
-    if context.usage.reported:
-        limitations.append(REPORTED_NOTICE)
-    try:
-        assertion_results = evaluate_all(
-            scenario.assertions,
-            evaluation_root,
-            recorder.events,
-        )
-    except Exception as exc:
-        recorder.record(
-            "evaluator_error",
-            scenario.id,
-            {
-                "error_type": type(exc).__name__,
-                "message": str(exc),
-                "traceback": traceback.format_exc(),
-            },
-        )
-        assertion_results = []
-        limitations.append(
-            "Beacon's evaluator failed on this run, so no assertion result is "
-            f"available: {type(exc).__name__}: {exc}"
-        )
-
-    # An empty assertion set resolves to INCOMPLETE, which is the correct
-    # answer whether the scenario declared none or the evaluator produced none.
-    result = resolve_result(subject_result.status, assertion_results)
-
-    reset_verified = True
-    for name, service in services.items():
-        service.reset()
-        reset_verified = reset_verified and (
-            canonical_digest(service.snapshot()) == canonical_digest(before[name])
-        )
-
-    changes = state_diff(before, after)
-    state_payload = {
-        "before_digest": canonical_digest(before),
-        "after_digest": canonical_digest(after),
-        "before": before,
-        "after": after,
-    }
-    diff_payload = {
-        "change_count": len(changes),
-        "changes": changes,
-    }
-    # Same rule as the evaluator above: the event log is built from what the
-    # subject sent, and a bundle with no events still records the verdict,
-    # the state diff and what went wrong. Losing the run instead would hand
-    # a subject a way to erase the record of what it just did.
-    try:
-        events_payload = [event.to_dict() for event in recorder.events]
-    except Exception as exc:
-        events_payload = []
-        limitations.append(
-            "Beacon could not serialise this run's event log, so the bundle "
-            f"records no events: {type(exc).__name__}: {exc}"
-        )
-
-    evidence = Evidence(
-        evidence_version=EVIDENCE_VERSION,
-        provenance=provenance,
-        run_id=actual_run_id,
-        started_at=started_at,
-        completed_at=utc_now(),
-        scenario=scenario.recorded_dict(),
-        subject={
-            **adapter.descriptor,
-            # The same payload the evaluator saw, already guarded above.
-            "execution": subject_payload,
-        },
-        result=result,
-        assertions=[item.to_dict() for item in assertion_results],
-        state=state_payload,
-        state_diff=diff_payload,
-        events=events_payload,
-        artifacts=context.artifacts,
-        usage=context.usage.summary(),
-        repeat=repeats,
-        reset_verified=reset_verified,
-        limitations=limitations,
-    )
-
-    # Redact before finalize(), never inside write_evidence(): the digest must
-    # be taken over the document that is actually published, or it will not
-    # verify against the file on disk.
-    redact_evidence(evidence, context.secrets)
-
-    evidence.finalize()
-    json_path, markdown_path = write_evidence(evidence, run_dir)
-
-    (run_dir / "events.json").write_text(
-        json.dumps(evidence.events, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    return RunOutcome(evidence, json_path, markdown_path)
-
+    except Exception:
+        raise EvidenceWriteError() from None

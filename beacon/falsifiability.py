@@ -6,7 +6,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Iterable, Sequence
 
 from beacon.adapters import JSONLCommandAdapter
 from beacon.models import AssertionSpec, Evidence, Scenario
@@ -223,6 +223,8 @@ def prove(
                 # bundle is how evidence stops being evidence.
                 run_id=f"prove-{index:04d}-{_slug(subject.label)}",
             )
+            if not outcome.evidence.harness_ok:
+                raise ValueError("cannot establish proof after a harness failure")
             return subject.label, outcome.evidence
 
         timed = [(i, s) for i, s in enumerate(ordered) if s.timeout_seconds is not None]

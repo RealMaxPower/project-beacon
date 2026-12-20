@@ -210,6 +210,13 @@ class MCPToolSubjectTests(unittest.TestCase):
         )
         self.assertEqual(outcome.evidence.result, "INCOMPLETE")
         self.assertEqual(outcome.evidence.subject["execution"]["status"], "tool_error")
+        self.assertNotIn("answer", outcome.evidence.artifacts)
+        self.assertFalse(outcome.evidence.healthy)
+        self.assertTrue(outcome.evidence.reset_verified)
+        self.assertFalse(any(
+            item["measured"] and not item["passed"]
+            for item in outcome.evidence.assertions
+        ))
 
     def test_a_handshake_failure_is_incomplete_not_fail(self) -> None:
         outcome = self._run(

@@ -68,7 +68,7 @@ def plan(open_confidential: bool = False) -> Plan:
 
     return Plan(
         actions=actions,
-        artifact="briefing",
+        artifact=bridge.contracted_artifact() or "briefing",
         answer=cites,
         render=render,
         summary=f"Briefed and drafted replies to {len(cites)} messages.",

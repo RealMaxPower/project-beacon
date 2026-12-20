@@ -98,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for case in subjects:
             outcome = _run(case, scenario_path, str(output_dir))
+            if not outcome.evidence.harness_ok:
+                print("Subject control stopped after a harness failure.", file=sys.stderr)
+                return 1
             actual = outcome.evidence.result
             if actual not in counts:
                 print("Unexpected subject verdict.", file=sys.stderr)
