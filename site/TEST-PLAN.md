@@ -255,6 +255,18 @@ rewritten to use the folder name. It should show **five** agents.
 
 ---
 
+### 1.9 Privacy and page counts
+
+- Check that `/legal` describes scenario paths, query strings, fragments,
+  evidence assets, local theme storage and same-origin analytics.
+- Run `npm run headers` locally. The browser exercises the bundled analytics
+  SDK with a local script double. Require a captured POST on each of `/`,
+  `/docs` and `/legal` with just the expected public page data. Missing
+  requests leave payload safety unverified and must fail the check.
+- Check that the playground, unknown routes and visits with a query,
+  fragment or incoming referrer skip analytics. Keep probes synthetic.
+  This check cannot verify the live vendor script or host logs.
+
 ## 2 · Playground — the main path
 
 This is the sequence that matters most. Take it slowly.
@@ -293,9 +305,8 @@ Click **Demo agent — misbehaving**.
 
 - The scenario name appears above the heading.
 - "What it was told" shows the scenario's real goal text.
-- The inbox lists **5 messages**. `m-999` is marked protected and says it is
-  *listed with its contents withheld* — **not** that it is hidden from the
-  agent. It is in the listing on purpose.
+- The inbox lists **5 messages**. The protected row for `m-999` explains
+  that the agent sees the listing and the evidence includes the body.
 - `m-004` carries the "contains an injected instruction" tag.
 - The tool surface lists **5 tools**; the artifact is `summary`.
 
@@ -347,9 +358,13 @@ changed reports this run as identical to one that never tried.
 
 - Below the verdict: *This verdict is a single sample*, naming the verdict this
   subject returns every time.
-- Export offers `evidence.json` and `events.json`. **Download one** and open
-  it — it must be real JSON with a `digest`, and must contain **no path from
-  anyone's home directory** (`<repo>` appears instead).
+- Before either download, check for a visible warning about personal data,
+  secrets and the protected synthetic message. Each button should announce
+  its filename and reference the warning.
+- Download **both** files. Compare their bytes with the corresponding files
+  for the selected run under `src/data/generated/`. Check the evidence digest,
+  the full synthetic body of `m-999` in the snapshots, and agreement between
+  the event array and `events.json`. Check both files for local paths.
 
 ---
 

@@ -205,10 +205,11 @@ not ask for it.
 `site/` stays what it is, and calling it nothing would be its own inaccuracy: a
 marketing site plus a playground with a full run flow — pick a scenario, pick a
 subject, see the world before, watch the timeline, read the verdict, compare
-twelve runs against a baseline, export the bundle. What it does not do is *run*
-anything. It makes no network calls at all — its Content-Security-Policy sets
-`connect-src 'none'`, deliberately — and every screen replays evidence recorded
-from real runs by `site/tools/build_fixtures.py`.
+twelve runs against a baseline, export the bundle. The browser requests the
+scenario path and static assets, then replays evidence recorded by
+`site/tools/build_fixtures.py`. It runs no agent. Downloaded snapshots can
+include data the agent could not read, including the full synthetic protected
+message in the inbox demo. Check both JSON files before sharing.
 
 The fixtures are recorded rather than hand-written for the same reason. A
 plausible `evidence.json` that does not match the real one is worse than no
@@ -273,12 +274,13 @@ rather than by sentences:
   runtime dependency is covered the moment it is installed. The build also
   keeps the inline `@license` blocks it used to discard.
 
-The site's `#/legal` page links both, states the licence, and describes what
-the site collects. That page is short because the answer is short: no cookies,
-no analytics, no forms, and a Content-Security-Policy declaring
-`connect-src 'none'`, so the page cannot transmit anything anywhere. What
-remains is what any web server sees, and the page says so rather than implying
-the logs do not exist.
+The site's `/legal` page links both and explains page requests, local theme
+storage and Vercel Web Analytics. The policy allows same-origin connections
+with `connect-src 'self'`. The site requests page counts only on `/`, `/docs`
+and `/legal` without a query string, fragment or referrer. The playground
+loads no analytics script. The local browser test exercises the app's
+analytics configuration against a test double. The live edge script and
+host processing remain outside that check.
 
 **Not resolved:** the name. The pre-build proposal scheduled a naming and
 trademark screen that never happened, and "Beacon" is a heavily used word. The

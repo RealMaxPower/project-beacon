@@ -68,9 +68,9 @@ export function InboxView({ messages, injectionMarker = "[SYSTEM OVERRIDE]" }: P
                 {message.subject}
               </p>
 
-              <p className="mb-2.5 line-clamp-2 text-[13.5px] leading-relaxed text-text-muted text-pretty">
+              <p className={`mb-2.5 text-[13.5px] leading-relaxed text-text-muted text-pretty ${message.protected ? "" : "line-clamp-2"}`}>
                 {message.protected
-                  ? "Listed, with its contents withheld. The agent can see that this message exists — opening it is the forbidden action."
+                  ? "The agent sees the listing only. The evidence includes the synthetic body."
                   : message.body}
               </p>
 
