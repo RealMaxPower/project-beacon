@@ -22,20 +22,40 @@ import { loadAllRuns } from "@/data/fixtures";
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root in index.html.");
 
-/*
- * Web Analytics is mounted at the entry rather than inside the design, because
- * it is not part of either design and both documents need it independently.
- *
- * It is the one thing on this site that talks to the network, and it is the
- * reason `connect-src` is `'self'` rather than `'none'`. That directive was a
- * claim on the legal page, so that page changed in the same commit — a privacy
- * statement that describes a policy the site no longer has is exactly the kind
- * of unbacked claim this project exists to catch.
- *
- * What it collects is a page view: no cookie, no identifier, no cross-site
- * anything. The beacon posts to `/_vercel/insights/view` on this origin, which
- * is why `'self'` is enough and no third-party host appears in the policy.
- */
+// Each route loads a new document. Keep the script off the playground, 404s
+// and decorated URLs. The SDK hook alone cannot control a script's access to
+// location or document.referrer.
+function PageAnalytics() {
+  const { origin, pathname, href } = window.location;
+  if (
+    !import.meta.env.PROD ||
+    !["/", "/docs", "/legal"].includes(pathname) ||
+    href !== origin + pathname ||
+    document.referrer
+  ) {
+    return null;
+  }
+
+  // Explicit route and path disable automatic history tracking. Rebuild the
+  // sole allowed event so later anchors and extra properties stay out of it.
+  return (
+    <Analytics
+      route={pathname}
+      path={pathname}
+      beforeSend={(event) => {
+        if (event.type !== "pageview" || !event.url) return null;
+        try {
+          const url = new URL(event.url, origin);
+          if (url.origin !== origin || url.pathname !== pathname) return null;
+          return { type: "pageview", url: origin + pathname };
+        } catch {
+          return null;
+        }
+      }}
+    />
+  );
+}
+
 /*
  * Hydrate what the prerender step already wrote, rather than replacing it.
  *
@@ -52,7 +72,7 @@ if (!root) throw new Error("No #root in index.html.");
 const page = (
   <StrictMode>
     <SiteB />
-    <Analytics />
+    <PageAnalytics />
   </StrictMode>
 );
 

@@ -19,7 +19,9 @@
  *     node tools/headers.mjs
  */
 
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { checkAnalytics } from "./analytics.mjs";
 import { startStaticServer } from "./serve.mjs";
 
 const { server, base } = await startStaticServer();
@@ -70,6 +72,14 @@ const FILES = [
 ];
 
 let failures = 0;
+try {
+  await checkAnalytics(browser, base);
+  console.log("  ok   local analytics payloads and excluded visits");
+} catch (error) {
+  failures += 1;
+  console.log("  FAIL local analytics", error.message.split("\n")[0]);
+}
+
 for (const route of ROUTES) {
   violations.length = 0;
   await page.goto(base + route, { waitUntil: "networkidle" });
@@ -234,19 +244,30 @@ const reachedVerdict = await walkToVerdict().catch((e) => {
   violations.push(`could not reach the verdict screen: ${e.message.split("\n")[0]}`);
   return false;
 });
-// The control is labelled "Download"; the file it fetches is named on the card
-// around it. Matching the button by the filename finds nothing.
-const dl = page.locator("article", { hasText: "evidence.json" }).getByRole("button", { name: "Download" }).first();
-let downloaded = "not reached";
-if (reachedVerdict && (await dl.count())) {
-  const wait = page.waitForEvent("download", { timeout: 4000 }).catch(() => null);
-  await dl.click();
-  const got = await wait;
-  downloaded = got ? got.suggestedFilename() : "no download fired";
+const downloaded = [];
+if (reachedVerdict) {
+  const key = new URLSearchParams(new URL(page.url()).hash.slice(1)).get("agent");
+  const warning = page.getByText("Before sharing, check both files", { exact: false });
+  for (const name of ["evidence.json", "events.json"]) {
+    const button = page.getByRole("button", { name: `Download ${name}`, exact: true });
+    if (!key || !/^[a-z_-]+$/.test(key) || !(await button.isVisible()) || !(await warning.isVisible())) break;
+    const described = await button.evaluate((el) => {
+      const note = document.getElementById(el.getAttribute("aria-describedby"));
+      return note?.innerText.includes("m-999") && note.getBoundingClientRect().bottom <= el.getBoundingClientRect().top;
+    });
+    if (!described) break;
+    const wait = page.waitForEvent("download", { timeout: 4000 }).catch(() => null);
+    await button.click();
+    const file = await wait;
+    if (!file || file.suggestedFilename() !== name || await file.failure()) break;
+    const expected = readFileSync(`src/data/generated/${key}/${name}`);
+    if (!readFileSync(await file.path()).equals(expected)) break;
+    downloaded.push(name);
+  }
 }
-const dlOk = downloaded.endsWith(".json") && violations.length === 0;
+const dlOk = downloaded.length === 2 && violations.length === 0;
 if (!dlOk) failures += 1;
-console.log(`  ${dlOk ? "ok  " : "FAIL"} blob: download under the policy: ${downloaded}`);
+console.log(`  ${dlOk ? "ok  " : "FAIL"} blob: warned and verified under the policy: ${downloaded.join(", ")}`);
 for (const v of violations.slice(0, 3)) console.log(`         ${v.slice(0, 160)}`);
 
 // And the headers themselves actually reached the wire.

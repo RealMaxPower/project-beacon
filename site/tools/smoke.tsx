@@ -180,8 +180,10 @@ for (const fixture of fixtures) {
   check(
     `ExportBundle · ${fixture.key}`,
     () => renderToString(<ExportBundle evidence={evidence} />),
-    "evidence.json",
-    "events.json",
+    "Download evidence.json",
+    "Download events.json",
+    "check both files for personal data and secrets",
+    ...(fixture.scenario === "inbox-briefing-draft-only" ? ["m-999", "full synthetic body"] : []),
   );
 }
 
@@ -479,6 +481,9 @@ check(
   "no cookies",
   "Vercel Web Analytics",
   "/_vercel/insights/view",
+  "scenario you open",
+  "beacon-theme",
+  "full synthetic body",
   "conduct@beaconlab.dev",
 );
 

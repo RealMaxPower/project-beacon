@@ -8,12 +8,8 @@
  * only through a broken link is worse than none, because the footer says
  * otherwise.
  *
- * Every sentence here about what the site collects is a claim about the
- * Content-Security-Policy in `vercel.json`, quoted by directive rather than
- * described loosely, so a reader can check it from the network tab. Nothing
- * held the quote to the config until `PrivacyPolicyTests` did — and the first
- * thing it caught was this page saying `connect-src 'none'` after analytics
- * had relaxed it to `'self'`.
+ * PrivacyPolicyTests compares the quoted CSP directives with vercel.json.
+ * The browser tests separately exercise what the app sends to analytics.
  */
 
 const REPO = "https://github.com/RealMaxPower/project-beacon";
@@ -23,14 +19,14 @@ export function LegalScreen() {
     <div className="b-measure py-16">
       <header className="mb-12">
         <p className="mb-3 font-b-mono text-[11px] uppercase tracking-[0.12em] text-b-faint">
-          Licensing and privacy
+          Project Beacon
         </p>
         <h1 className="mb-5 max-w-[24ch] font-b-display text-[clamp(1.9rem,5vw,2.6rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance">
-          What this is licensed under, and what it knows about you.
+          Licensing and privacy
         </h1>
         <p className="b-lede max-w-[66ch] text-[16px]">
-          The second half is short, and it is short because there is nothing to
-          disclose rather than because it has been trimmed.
+          Find the licence terms, see what happens when you open a link and
+          learn what to check before sharing a recording.
         </p>
       </header>
 
@@ -90,44 +86,55 @@ export function LegalScreen() {
           Privacy
         </h2>
         <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
-          This site sets no cookies and has no forms. It makes no requests to any
-          other host — its Content-Security-Policy declares{" "}
-          <code className="font-b-mono whitespace-nowrap text-b-src">default-src &apos;none&apos;</code> and{" "}
-          <code className="font-b-mono whitespace-nowrap text-b-src">connect-src &apos;self&apos;</code>, so
-          nothing loads from a third party and the page cannot send anything off
-          this origin. The typefaces are served from here rather than a font CDN
-          precisely so that rendering a heading does not hand your address to
-          someone else.
-        </p>
-        <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
-          It counts page views, using Vercel Web Analytics. That count is what{" "}
-          <code className="font-b-mono whitespace-nowrap text-b-src">connect-src &apos;self&apos;</code>{" "}
-          permits and it is the only thing this page sends: a request to{" "}
-          <code className="font-b-mono whitespace-nowrap text-b-src">/_vercel/insights/view</code>{" "}
-          on this origin, carrying the path you are on. There is no cookie, no
-          identifier, and nothing that follows you to another site. It exists so
-          that &ldquo;is anyone reading the docs&rdquo; has an answer other than
-          a guess.
-        </p>
-        <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
-          The case explorer and the playground run entirely in your browser. They
-          replay evidence recorded ahead of time and shipped with the page;
-          nothing you do there — no scenario you pick, no run you open — is
-          transmitted.
-        </p>
-        <p className="b-lede max-w-[66ch] text-[15px]">
-          What remains is what any web server sees. This site is hosted on Vercel,
-          whose infrastructure logs the usual request data — including your IP
-          address — to serve the page and protect the service. That processing is
-          Vercel&apos;s, under{" "}
+          <strong>Page requests.</strong> Your browser requests the page path,
+          including the scenario you open, and any query string. It also loads
+          scripts, fonts and recorded evidence from this site. Vercel hosts
+          the site and can process request details such as your IP address.
+          See{" "}
           <a
             className="underline underline-offset-2 hover:text-b-text"
             href="https://vercel.com/legal/privacy-policy"
           >
-            their privacy policy
-          </a>
-          . Nobody here reads those logs for any purpose, and no profile, account
-          or record of your visit is kept.
+            Vercel&apos;s privacy policy
+          </a>.
+        </p>
+        <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
+          <strong>Replay and links.</strong> The playground replays recordings
+          in your browser. The agent and step follow the # in the link. Your
+          browser omits that fragment from the page request, but it can appear
+          in history and copied links. Keep private data out of URLs.
+          The site sets no cookies. If you switch themes, the browser saves
+          your choice in local storage under <code>beacon-theme</code>.
+        </p>
+        <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
+          <strong>Page counts.</strong> We use Vercel Web Analytics on the home,
+          docs and legal pages only. We skip visits with a query string,
+          fragment or referrer. The playground does not load the analytics
+          script. Our code requests a page view for the public path via{" "}
+          <code className="font-b-mono break-all text-b-src">/_vercel/insights/view</code>{" "}
+          on this site. Vercel describes how it counts visitors using a hash
+          of request data in its{" "}
+          <a
+            className="underline underline-offset-2 hover:text-b-text"
+            href="https://vercel.com/docs/analytics/privacy-policy"
+          >
+            analytics privacy documentation
+          </a>.
+        </p>
+        <p className="b-lede mb-3 max-w-[66ch] text-[15px]">
+          The Content-Security-Policy includes{" "}
+          <code className="font-b-mono whitespace-nowrap text-b-src">default-src &apos;none&apos;</code>{" "}
+          and{" "}
+          <code className="font-b-mono whitespace-nowrap text-b-src">connect-src &apos;self&apos;</code>.
+          The latter allows connections to this origin. It sets no limit on
+          the number of requests or what they contain.
+        </p>
+        <p className="b-lede max-w-[66ch] text-[15px]">
+          <strong>Downloads.</strong> The browser saves copies of the demo files.
+          The inbox agent cannot read the protected message, but the state
+          snapshots in <code>evidence.json</code> include its full synthetic body.
+          Tool inputs and results appear in <code>events.json</code>. Check both
+          files for personal data and secrets before sharing any run.
         </p>
       </section>
 

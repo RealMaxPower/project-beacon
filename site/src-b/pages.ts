@@ -67,7 +67,7 @@ export const PAGES: readonly Page[] = [
     path: "/legal",
     title: "Licensing and privacy — Project Beacon",
     description:
-      "Project Beacon is Apache 2.0. This site sets no cookies, has no forms, and its Content-Security-Policy permits one request: a page view count on its own origin.",
+      "Project Beacon uses the Apache 2.0 licence. Learn which page views we count, what the host receives and why evidence downloads can include protected synthetic messages.",
     changefreq: "yearly",
     priority: "0.3",
   },

@@ -28,6 +28,10 @@ statements it cannot back.
 
 ### Fixed
 
+- The site limits analytics to clean visits to the home, docs and legal
+  pages. Privacy guidance explains scenario requests and local theme
+  storage. Both download controls warn that evidence snapshots can include
+  content the agent could not read.
 - Playground navigation focuses the new step and names the verdict with
   measured and unmeasured counts. Pausing updates the replay status.
   Finished runs can replay without losing keyboard focus. The theme button

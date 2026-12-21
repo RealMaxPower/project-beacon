@@ -41,10 +41,8 @@ const TYPES = {
  * Without this a static server answers them with whatever its fallback is, so
  * the browser refuses an HTML document offered as a script and every page
  * reports a console error — a defect in the harness rather than in the policy.
- * Answering with the right content type and an empty body reproduces
- * production's *shape*, which is what these tools check: if `script-src` ever
- * stopped allowing `'self'`, or `connect-src` went back to `'none'`, the
- * refusal would still be a CSP refusal and would still be caught.
+ * The idle script suffices for layout checks. The separate analytics test
+ * replaces it with a local double and requires a successful POST under CSP.
  */
 function edgeStub(pathname) {
   if (pathname === "/_vercel/insights/script.js") return { type: "text/javascript", body: "" };

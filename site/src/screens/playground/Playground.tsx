@@ -84,12 +84,9 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * evidence should be something you hand to someone else, that last one is
    * the thesis with a hole in it.
    *
-   * A fragment rather than more path, deliberately. The path was moved out of
-   * fragments because a fragment is never sent to a server and so cannot be
-   * indexed — which is exactly why it suits this: wizard position is per-page
-   * state, not a page. It costs no prerendered documents, no sitemap entries
-   * and no new URL space, and `/playground/<scenario>` stays the one indexable
-   * address.
+   * The page request includes the scenario path. The browser leaves the
+   * fragment out of that request, though scripts and anyone with the link can
+   * still read it. Keep this limited to the public demo agent and step.
    */
   const writeFragment = useCallback((subject: string | null, next: StepKey) => {
     const fragment = subject ? `#agent=${encodeURIComponent(subject)}&step=${next}` : "";
