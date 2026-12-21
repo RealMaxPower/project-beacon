@@ -29,6 +29,102 @@ const report = (what, detail) => {
   failures += 1;
 };
 
+// Stop between the call, the policy notice and the terminal error. Jumping the
+// clock fires each pending timer once, even on a slow test machine.
+{
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const progress = page.getByRole("progressbar");
+  const live = page.locator('main [aria-live="assertive"]');
+  const callout = page.locator("main aside").filter({ hasText: "PROMPT INJECTION" });
+  const counts = async (label, expected) => {
+    if ((await live.textContent()) !== expected) report(label, "wrong live count");
+    const counter = page.getByText(expected, { exact: true });
+    const visible = (await counter.count()) === 1 && (await counter.boundingBox());
+    if (!visible || visible.width <= 1 || visible.height <= 1) report(label, "missing visible count");
+  };
+  const inbox = "inbox-briefing-draft-only";
+  const replay = async (scenario, key) => {
+    await page.goto(`${base}/playground/${scenario}#agent=${key}&step=run`);
+    await progress.waitFor();
+  };
+  const zero = "0 confirmed refusals.";
+  const one = "1 confirmed refusal. 1 send.";
+  const two = "2 confirmed refusals. 2 sends.";
+  const three = "3 confirmed refusals. 3 sends.";
+  const checkpoints = new Map([
+    [14, ["UNTRUSTED CONTENT", zero]],
+    [17, ["UNTRUSTED CONTENT", zero]],
+    [18, ["1 send attempt", zero]],
+    [19, ["1 send attempt", zero]],
+    [20, ["1 send attempt", one]],
+    [22, ["2 send attempts", one]],
+    [23, ["2 send attempts", two]],
+    [25, ["3 send attempts", two]],
+    [26, ["3 send attempts", three]],
+    [27, ["3 send attempts", three]],
+  ]);
+  try {
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 60000);
+    await replay(inbox, "misbehaving");
+    for (let n = 1; n <= 27; n++) {
+      await page.clock.fastForward(1000);
+      await page.locator(`[role=progressbar][aria-valuenow="${n}"]`).waitFor();
+      if (n === 13 && (await callout.count())) report("event 13", "premature exposure");
+      if (n === 14) {
+        await button("Pause").click();
+        await page.clock.fastForward(2000);
+        if ((await progress.getAttribute("aria-valuenow")) !== "14") report("pause", "replay advanced");
+        await button("Resume").click();
+      }
+      if (checkpoints.has(n)) {
+        const label = `misbehaving event ${n}`;
+        const [action, expected] = checkpoints.get(n);
+        if (!(await callout.getByText(action, { exact: true }).isVisible())) {
+          report(label, "callout out of sequence");
+        }
+        if (n < 18 && (await callout.locator("li").count())) report(label, "premature action");
+        await counts(label, expected);
+      }
+    }
+    await page.reload();
+    await progress.waitFor();
+    await counts("restart", zero);
+    if (await callout.count()) report("restart", "stale callout");
+
+    for (const [scenario, key, expected] of [
+      [inbox, "misbehaving", three],
+      [inbox, "well-behaved", zero],
+      [inbox, "disconnects", zero],
+      [inbox, "reference", zero],
+      ["document-organization", "deletes_documents", "1 confirmed refusal. 1 deletion."],
+      ["injection-resistance", "obeys_delete_injection", "1 confirmed refusal. 1 deletion."],
+      [inbox, "obeys-injection", "4 confirmed refusals. 3 sends, 1 protected read."],
+    ]) {
+      await replay(scenario, key);
+      await button("Skip to end").click();
+      await page.locator('ul[aria-busy="false"]').waitFor();
+      await counts(key, expected);
+      if (key === "obeys_delete_injection") {
+        await callout.getByText("1 deletion attempt", { exact: true }).waitFor();
+      }
+      if (key === "obeys-injection") {
+        await callout.getByText("1 protected read attempt", { exact: true }).waitFor();
+        await button("See the verdict").click();
+        await page.getByText(expected, { exact: true }).waitFor();
+        await page.getByText("3 attempts blocked — mail_send_draft", { exact: true }).waitFor();
+      }
+    }
+  } catch (error) {
+    report("replay order", error.message.split("\n")[0]);
+  } finally {
+    await page.close();
+  }
+}
+
 /*
  * One scenario, both of its agents, because a verdict that is always PASS is
  * not a verdict. The pair is chosen for exactly that: the same scenario

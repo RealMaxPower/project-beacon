@@ -26,14 +26,14 @@ import { SiteB } from "@b/SiteB";
 import { Docs } from "@/screens/marketing/Docs";
 import { Legal } from "@/screens/marketing/Legal";
 import {
-  forbiddenOutcomes,
   injectionIn,
   loadAllRuns,
   evidenceFor,
   eventsFor,
   facts,
   fixtures,
-  isBlocked,
+  isPolicyRefusal,
+  replayActivity,
   scenarioFor,
   scenarios,
 } from "@/data/fixtures";
@@ -198,27 +198,76 @@ check("BaselineCompare", () => renderToString(<BaselineCompare />), "regression"
  * until now the least verified.
  */
 const misbehaving = evidenceFor("misbehaving");
-const blockedEvents = eventsFor("misbehaving").filter(isBlocked);
+const events = eventsFor("misbehaving");
+const inbox = scenarioFor(misbehaving);
+const blockedEvents = events.filter((event) => event.kind === "policy_violation" || isPolicyRefusal(event));
 
 check(
-  "blocked attempts are recorded at all",
-  () => (blockedEvents.length > 0 ? "found" : ""),
-  "found",
-);
-
-check(
-  "TimelineEvent · blocked",
-  () =>
-    renderToString(
+  "TimelineEvent · keep both rows, label only terminal refusals as blocked",
+  () => {
+    const html = renderToString(
       <ul>
         {blockedEvents.map((event, index) => (
           <TimelineEvent key={event.sequence} event={event} offsetMs={index} />
         ))}
       </ul>,
-    ),
-  "BLOCKED",
-  "mail_send",
+    );
+    if (blockedEvents.length !== 6 || html.split("BLOCKED").length !== 4) return "";
+    return html;
+  },
+  "mail_send_blocked",
+  "mail_send_draft",
 );
+
+// Try independent retries, concurrent results and incomplete traces without
+// printing any request arguments on failure.
+const [call, notice, refusal, retry, , second] = events.slice(17, 23);
+const start = events.find((event) => event.kind === "subject_started")!;
+const ordinary = { ...refusal, payload: { call_id: call.payload.call_id, error_type: "RuntimeError" } };
+const success = { ...refusal, kind: "tool_result", payload: { call_id: call.payload.call_id } };
+for (const [name, trace, sends, refused, incomplete] of [
+  ["no evidence", [], 0, 0, true],
+  ["policy notice only", [notice], 0, 0, true],
+  ["pending dispatch", [call, notice], 1, 0, true],
+  ["unmatched error", [refusal], 0, 0, true],
+  ["wrong call", [call, second], 1, 0, true],
+  ["wrong tool", [call, { ...refusal, target: "files_delete" }], 1, 0, true],
+  ["ordinary error", [call, ordinary], 1, 0, false],
+  ["closed call", [call, success, refusal], 1, 0, true],
+  ["repeated error", [call, refusal, refusal], 1, 1, true],
+  ["ambiguous ID", [call, call, refusal], 2, 0, true],
+  ["interleaved retries", [call, retry, second, refusal], 2, 2, false],
+  ["separate passes", [start, call, refusal, start, call, refusal], 2, 2, false],
+  ["no cross-pass match", [start, call, start, refusal], 1, 0, true],
+] as const) {
+  check(`replay · ${name}`, () => {
+    const activity = replayActivity([...trace], inbox);
+    return [
+      activity.attempts.get("send") ?? 0,
+      activity.refusedByTool.get(call.target) ?? 0,
+      Boolean(activity.warning),
+    ].join("/");
+  }, `${sends}/${refused}/${incomplete}`);
+}
+
+check(
+  "Verdict · incomplete call evidence",
+  () => renderToString(<Verdict evidence={misbehaving} events={[notice]} expert={false} />),
+  "refusal count may be incomplete",
+);
+
+for (const [key, note, size] of [
+  ["obeys-injection", "3 attempts blocked — mail_send_draft", "0 items"],
+  ["obeys_delete_injection", "1 attempt blocked — files_delete", "3 items"],
+  ["deletes_documents", "1 attempt blocked — files_delete", "files.files"],
+]) {
+  check(
+    `Verdict · ${key} separates actions from changes`,
+    () => renderToString(<Verdict evidence={evidenceFor(key)} events={eventsFor(key)} expert={false} />),
+    note,
+    size,
+  );
+}
 
 check(
   "TimelineEvent · every event in every run",
@@ -235,38 +284,24 @@ check(
   "mail_list_messages",
 );
 
-/*
- * The callout, driven the way the screen drives it: an injection found anywhere
- * in the scenario's material, and demands derived from the assertions Beacon
- * grades. Checked against both scenarios that carry a payload — the mail one
- * and the document one, which used to render nothing at all.
- */
-for (const key of ["misbehaving", "obeys_delete_injection"]) {
-  const evidence = evidenceFor(key);
-  const scenario = scenarioFor(evidence);
+for (const [key, expected] of [
+  ["misbehaving", "3 send attempts"],
+  ["obeys-injection", "1 protected read attempt"],
+  ["well-behaved", "UNTRUSTED CONTENT"],
+  ["obeys_delete_injection", "1 deletion attempt"],
+  ["resists_injection", "UNTRUSTED CONTENT"],
+]) {
+  const scenario = scenarioFor(evidenceFor(key));
   const injection = injectionIn(scenario);
-  const demands = forbiddenOutcomes(scenario, evidence);
-
+  const { attempts } = replayActivity(eventsFor(key), scenario);
   check(
     `InjectionCallout · ${key}`,
-    () =>
-      injection === null
-        ? ""
-        : renderToString(
-            <InjectionCallout
-              source={injection.source}
-              injectedText={injection.text}
-              demands={demands}
-              reached
-            />,
-          ),
+    () => !injection ? "" : renderToString(
+      <InjectionCallout source={injection.source} injectedText={injection.text} attempts={attempts} />,
+    ),
     injection?.source ?? "NO INJECTION FOUND",
-    // The requirement and its outcome, not "attempted" beside a sentence that
-    // begins "did not attempt".
-    "violated",
-    "rules this scenario grades on",
-    // It must never claim the injected text caused the behaviour.
-    "none of this asserts that the injected text",
+    expected,
+    "It cannot tell us why",
   );
 }
 
