@@ -466,8 +466,19 @@
     }
   }
 
-  [id] {
+  [id],
+  #playground-step :focus {
     scroll-margin-top: calc(var(--b-header) + var(--b-anchor-gap));
+  }
+
+  /* Allow the last link to scroll clear of the fixed action bar. */
+  main:has([data-playground-actions]) + footer {
+    padding-bottom: 5.5rem;
+  }
+
+  #playground-step :focus,
+  main:has([data-playground-actions]) + footer :focus {
+    scroll-margin-bottom: 5.5rem;
   }
 }
 

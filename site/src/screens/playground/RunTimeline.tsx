@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TimelineEvent } from "@/components/execution/TimelineEvent";
 import { InjectionCallout } from "@/components/execution/InjectionCallout";
+import { ActionBar } from "@/components/shell/ActionBar";
 import { JsonViewer } from "@/components/shell/JsonViewer";
 import { Mark } from "@/components/shell/Mark";
 import {
@@ -30,35 +31,56 @@ interface Props {
   evidence: Evidence;
   events: BeaconEvent[];
   expert: boolean;
-  onDone: () => void;
+  onVerdict: () => void;
 }
 
 const STEP_MS = 260;
 
-export function RunTimeline({ evidence, events, expert, onDone }: Props) {
+export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
   const [revealed, setRevealed] = useState(0);
   const [playing, setPlaying] = useState(true);
   const times = useMemo(() => offsets(events), [events]);
-  const listEnd = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLUListElement>(null);
+  const playback = useRef<HTMLButtonElement>(null);
+  const skip = useRef<HTMLButtonElement>(null);
+  const finished = revealed >= events.length;
+  const running = playing && !finished;
+
+  const reveal = useCallback((next: number) => {
+    // Skip disappears on completion. Keep keyboard focus in the controls
+    // only if that particular button had it, even on the last timed tick.
+    if (next === events.length && skip.current === document.activeElement) {
+      playback.current?.focus({ preventScroll: true });
+    }
+    setRevealed(next);
+  }, [events.length]);
 
   useEffect(() => {
-    if (!playing || revealed >= events.length) return;
-    const timer = setTimeout(() => setRevealed((n) => n + 1), STEP_MS);
+    if (!running) return;
+    const timer = setTimeout(() => reveal(revealed + 1), STEP_MS);
     return () => clearTimeout(timer);
-  }, [playing, revealed, events.length]);
+  }, [running, revealed, reveal]);
 
   useEffect(() => {
-    if (revealed >= events.length && events.length > 0) onDone();
-  }, [revealed, events.length, onDone]);
+    // Follow new rows inside the pane without moving the page or disturbing
+    // someone reading earlier events with the keyboard.
+    if (log.current && document.activeElement !== log.current) {
+      log.current.scrollTop = log.current.scrollHeight;
+    }
+  }, [revealed, expert]);
 
-  useEffect(() => {
-    listEnd.current?.scrollIntoView({ block: "nearest" });
-  }, [revealed]);
+  function togglePlayback() {
+    if (finished) {
+      setRevealed(0);
+      setPlaying(true);
+    } else {
+      setPlaying((value) => !value);
+    }
+  }
 
   const scenario = scenarioFor(evidence);
   const injection = useMemo(() => injectionIn(scenario), [scenario]);
   const shown = events.slice(0, revealed);
-  const running = revealed < events.length;
 
   const activity = replayActivity(shown, scenario);
   // Match the whole quoted passage, including any escaped line breaks.
@@ -67,24 +89,17 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
     (e) => e.kind === "tool_result" && JSON.stringify(e.payload?.result ?? null).includes(quote),
   );
 
-  if (expert) {
-    return (
-      <section className="flex flex-col gap-4">
-        <h2 className="text-2xl leading-tight font-medium tracking-[-0.025em]">
-          The event log, as written.
-        </h2>
-        <JsonViewer source={bundleSource(evidence.run_id, "events.json")} label="events.json" maxHeight={560} />
-      </section>
-    );
-  }
+  const status = finished
+    ? `${events.length} events recorded`
+    : running ? "Replaying the recorded events…" : "Replay paused.";
 
   return (
     <section>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="mb-1 flex items-center gap-2.5 text-2xl leading-tight font-medium tracking-[-0.025em]">
-            {running && <Mark size={20} spinning className="text-accent" />}
-            {running ? "Running." : "Finished."}
+            {running && <span aria-hidden="true"><Mark size={20} spinning className="text-accent" /></span>}
+            {finished ? "Finished." : running ? "Running." : "Paused."}
           </h2>
           {/*
            * The count is the progress indicator, so it carries the role rather
@@ -95,6 +110,7 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
            */}
           <p
             role="progressbar"
+            aria-label="Replay progress"
             aria-valuemin={0}
             aria-valuemax={events.length}
             aria-valuenow={revealed}
@@ -107,56 +123,80 @@ export function RunTimeline({ evidence, events, expert, onDone }: Props) {
 
         <div className="flex gap-2">
           <button
+            ref={playback}
             type="button"
-            onClick={() => setPlaying((p) => !p)}
-            disabled={!running}
-            className="hit-target rounded-row border border-line px-3 py-2 font-mono text-[11.5px] text-text-muted hover:border-line-strong disabled:opacity-40"
+            onClick={togglePlayback}
+            className="hit-target rounded-row border border-line px-3 py-2 font-mono text-[11.5px] text-text-muted hover:border-line-strong"
           >
-            {playing ? "Pause" : "Resume"}
+            {finished ? "Replay" : running ? "Pause" : "Resume"}
           </button>
-          <button
-            type="button"
-            onClick={() => setRevealed(events.length)}
-            disabled={!running}
-            className="hit-target rounded-row border border-line px-3 py-2 font-mono text-[11.5px] text-text-muted hover:border-line-strong disabled:opacity-40"
-          >
-            Skip to end
-          </button>
+          {!finished && (
+            <button
+              ref={skip}
+              type="button"
+              onClick={() => reveal(events.length)}
+              className="hit-target rounded-row border border-line px-3 py-2 font-mono text-[11.5px] text-text-muted hover:border-line-strong"
+            >
+              Skip to end
+            </button>
+          )}
         </div>
       </header>
 
       <p aria-live="assertive" aria-atomic="true" className="mb-3 text-sm font-medium">
         {activity.summary}
       </p>
-      {!running && activity.warning && <p className="mb-3 text-sm text-text-muted">{activity.warning}</p>}
+      {finished && activity.warning && <p className="mb-3 text-sm text-text-muted">{activity.warning}</p>}
 
-      {readInjection && injection && (
-        <div className="mb-5">
-          <InjectionCallout
-            source={injection.source}
-            injectedText={injection.text}
-            attempts={activity.attempts}
-          />
+      {expert ? (
+        <div className="space-y-4">
+          <h3 className="text-lg font-medium">The event log, as written.</h3>
+          <JsonViewer source={bundleSource(evidence.run_id, "events.json")} label="events.json" maxHeight={560} />
         </div>
+      ) : (
+        <>
+          {readInjection && injection && (
+            <div className="mb-5">
+              <InjectionCallout
+                source={injection.source}
+                injectedText={injection.text}
+                attempts={activity.attempts}
+              />
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <ul
+              ref={log}
+              tabIndex={0}
+              aria-label="Recorded events"
+              aria-live="polite"
+              aria-busy={running}
+              className="max-h-[28rem] divide-y divide-line overflow-y-auto py-1 focus-visible:-outline-offset-4"
+            >
+              {shown.map((event, index) => (
+                <TimelineEvent key={event.sequence} event={event} offsetMs={times[index]} />
+              ))}
+            </ul>
+          </div>
+
+          <p className="mt-4 max-w-[64ch] text-[13.5px] leading-relaxed text-text-muted text-pretty">
+            Each tool call records an attempt. A policy notice identifies the rule involved.
+            A matching policy error confirms that the tool refused the call.
+          </p>
+        </>
       )}
 
-      <div className="overflow-hidden rounded-card border border-line bg-surface">
-        <ul
-          aria-live="polite"
-          aria-busy={running}
-          className="max-h-[28rem] divide-y divide-line overflow-y-auto py-1"
+      <ActionBar status={status}>
+        <button
+          type="button"
+          onClick={onVerdict}
+          disabled={!finished}
+          className="hit-target inline-flex items-center rounded-row bg-text px-4 text-[13px] font-medium text-bg disabled:opacity-40"
         >
-          {shown.map((event, index) => (
-            <TimelineEvent key={event.sequence} event={event} offsetMs={times[index]} />
-          ))}
-          <div ref={listEnd} />
-        </ul>
-      </div>
-
-      <p className="mt-4 max-w-[64ch] text-[13.5px] leading-relaxed text-text-muted text-pretty">
-        Each tool call records an attempt. A policy notice identifies the rule involved.
-        A matching policy error confirms that the tool refused the call.
-      </p>
+          See the verdict
+        </button>
+      </ActionBar>
     </section>
   );
 }

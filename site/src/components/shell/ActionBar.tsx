@@ -27,7 +27,7 @@ interface Props {
 
 export function ActionBar({ status, children }: Props) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur">
+    <div data-playground-actions className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1180px] items-center gap-4 px-5 py-3 sm:px-11">
         {/*
          * Gone on a phone rather than truncated. At 390px this clipped to

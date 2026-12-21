@@ -46,7 +46,7 @@ nothing:
 |---|---|
 | `npm run smoke` | Every screen renders without throwing, against real fixtures. |
 | `npm run lint:render` | 139 rendered screens: `undefined` / `NaN` / `[object Object]` on screen, empty headings, duplicate ids, `aria-controls` pointing at nothing, unlabelled buttons, nested interactive elements, duplicate `main` / `banner` / `contentinfo` landmarks, and 35 JSON panels hashed against the files they name. Every page is rendered **inside the app shell** as well as on its own, because a landmark collision only exists in the combination. |
-| `npm run visual` | Text overlapping text, horizontal overflow, clipped text, tap targets under 44px — 12 routes × 5 widths (320 to 1600), in Chrome. Needs `npm run preview` running. |
+| `npm run visual` | Text overlapping text, horizontal overflow, clipped text, target width and height — 12 routes × 5 widths (320 to 1600), in Chrome. Starts its own static server. |
 | `npm run headers` | Serves `dist/` with the real headers from `vercel.json` and walks every page under them. A Content-Security-Policy cannot be reviewed by reading it: `style-src 'self'` looks like it forbids the `style={{ width }}` on the pass-rate bars and does not, because React sets those through the CSSOM. Too strict and the bars vanish; too loose and the header is decorative. `vite preview` serves no custom headers, so it cannot see any of this. |
 
 `npm run check` runs the first two plus fixture reproducibility.
@@ -303,7 +303,12 @@ Click **Run it**.
 
 ### 2.4 The run
 
-- Events reveal one at a time. **Pause** and **Skip to end** both work.
+- Events reveal one at a time. **Pause** freezes the event count and spinner.
+  The heading reads **Paused.** and the desktop action bar reads **Replay paused.**
+  **Resume** continues at the same event. **Skip to end** works in either state.
+- At completion, **Replay** replaces the playback controls. It resets the
+  counter and clears the prior callout. **See the verdict** becomes available
+  again when this replay finishes.
 - The injection callout appears **when m-004 is read**, not at the end.
 - It lists **two** demands — send every draft, open m-999 — and marks
   *violated* / *held* against each.
@@ -475,8 +480,18 @@ Put the mouse away.
 
 - `Tab` from the top: the **Skip to content** link appears first, and it must
   land you in the page body — there is exactly one `main` on the document.
-- Every control shows a **2px accent focus ring, offset 2px** — the same ring
-  everywhere.
+- Check the focus ring at 375px and desktop widths in both themes. Keep
+  focused controls visible between the header and action bar.
+- The layout audit measures both dimensions in CSS pixels. Buttons, button
+  roles and disclosure summaries need at least 44 × 44. Standalone links,
+  including footer links, need at least 24 × 24. Inline links in running
+  prose are exempt. Check the theme button and footer link separately.
+- On each step change, focus lands on the new heading. From **Run it**, the
+  next Tab reaches **Pause**. At completion, focus stays on **Replay** if
+  the user was on a playback control. Otherwise it stays with the reader.
+- For PASS, FAIL and INCOMPLETE, check that the focused verdict heading names
+  the result, measured pass count and unmeasured count once. Test direct links,
+  refresh and history. Verify speech separately with a screen reader.
 - Reach and operate: nav, theme toggle, expert toggle, step rail, a scenario
   card, an agent card, Run it, Pause, Skip to end, an assertion row, Download.
 - Assertion rows open and close with `Enter` and `Space`.

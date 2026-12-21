@@ -171,7 +171,7 @@ export function Integrity() {
           </div>
 
           <div className="overflow-hidden rounded-xl border border-b-line bg-b-raised">
-            <div className="flex items-center justify-between gap-3 border-b border-b-line px-5 py-3.5">
+            <div className="flex items-center justify-between gap-3 border-b border-b-line px-5 py-3.5 max-[359px]:flex-col max-[359px]:items-start">
               <span className="font-b-mono text-[12px] text-b-src">bundle://{evidence.run_id}</span>
               <span
                 className="b-eyebrow rounded-[4px] border px-2 py-1"

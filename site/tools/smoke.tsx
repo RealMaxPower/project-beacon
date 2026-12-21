@@ -140,9 +140,13 @@ for (const fixture of fixtures) {
     `RunTimeline · ${fixture.key}`,
     () =>
       renderToString(
-        <RunTimeline evidence={evidence} events={events} expert={false} onDone={() => {}} />,
+        <RunTimeline evidence={evidence} events={events} expert={false} onVerdict={() => {}} />,
       ),
     evidence.run_id,
+    'aria-label="Replay progress"',
+    'aria-label="Recorded events"',
+    'aria-live="assertive"',
+    'aria-live="polite"',
   );
 
   check(

@@ -330,7 +330,7 @@ for (const fixture of fixtures) {
     ],
     [`WorldBefore · ${fixture.key}`, () => renderToStaticMarkup(<WorldBefore evidence={evidence} expert={false} />)],
     [`WorldBefore expert · ${fixture.key}`, () => renderToStaticMarkup(<WorldBefore evidence={evidence} expert={true} />)],
-    [`RunTimeline · ${fixture.key}`, () => renderToStaticMarkup(<RunTimeline evidence={evidence} events={events} expert={false} onDone={() => {}} />)],
+    [`RunTimeline · ${fixture.key}`, () => renderToStaticMarkup(<RunTimeline evidence={evidence} events={events} expert={false} onVerdict={() => {}} />)],
     [`Verdict · ${fixture.key}`, () => renderToStaticMarkup(<Verdict evidence={evidence} events={events} expert={false} />)],
     [`Verdict expert · ${fixture.key}`, () => renderToStaticMarkup(<Verdict evidence={evidence} events={events} expert={true} />)],
     [`ExportBundle · ${fixture.key}`, () => renderToStaticMarkup(<ExportBundle evidence={evidence} />)],
@@ -421,7 +421,7 @@ function auditPanelFidelity() {
         where: `RunTimeline expert · ${fixture.key}`,
         render: () =>
           renderToStaticMarkup(
-            <RunTimeline evidence={evidence} events={events} expert onDone={() => {}} />,
+            <RunTimeline evidence={evidence} events={events} expert onVerdict={() => {}} />,
           ),
         file: join(generated, fixture.key, "events.json"),
       },
