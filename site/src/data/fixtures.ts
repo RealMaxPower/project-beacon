@@ -17,7 +17,6 @@ import type {
   Fixture,
   FixtureIndex,
   ScenarioSummary,
-  Verdict,
 } from "./types";
 
 import indexJson from "./generated/index.json";
@@ -375,33 +374,16 @@ export function describeEvent(event: BeaconEvent): string | null {
   return null;
 }
 
-/**
- * Whether an assertion was evaluated at all in a recorded sample.
- *
- * A rate of zero has two very different causes. If no run in the sample ever
- * returned FAIL, a 0% pass rate cannot mean "failed every time" — there were no
- * failures. It means the check never ran: it reads a path the reply did not
- * contain, so there was nothing to compare and every run resolved INCOMPLETE.
- * Publishing that as a pass rate is publishing a measurement nobody took.
- */
-export function wasEvaluated(baseline: Baseline, id: string): boolean {
-  const rate = baseline.assertion_pass_rates[id];
-  if (rate === undefined) return false;
-  if (rate > 0) return true;
-  return (baseline.verdicts.FAIL ?? 0) > 0;
-}
-
-export function assertionRate(baseline: Baseline, id: string): number | undefined {
-  return baseline.assertion_pass_rates[id];
-}
-
-/** Verdicts as a run-by-run vector, for the run strip. */
-export function verdictVector(baseline: Baseline): Verdict[] {
-  const out: Verdict[] = [];
-  for (const [verdict, count] of Object.entries(baseline.verdicts)) {
-    for (let i = 0; i < (count ?? 0); i += 1) out.push(verdict as Verdict);
-  }
-  return out;
+/** A command adapter identifies a protocol shared by many different agents. */
+export function repeatHistory(scenarioId: string, subject: Evidence["subject"]) {
+  const task = baselines.filter((record) => record.scenario === scenarioId);
+  const selected = task.filter(
+    (record) =>
+      subject.adapter === "in-process" &&
+      record.subject.adapter === subject.adapter &&
+      record.subject.id === subject.id,
+  );
+  return { selected, others: task.filter((record) => !selected.includes(record)) };
 }
 
 /*

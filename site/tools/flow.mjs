@@ -17,6 +17,7 @@
  *     node tools/flow.mjs
  */
 
+import assert from "node:assert/strict";
 import { chromium, firefox, webkit } from "playwright";
 import { startStaticServer } from "./serve.mjs";
 
@@ -28,6 +29,72 @@ const report = (what, detail) => {
   console.log(`  FAIL ${what}${detail ? `: ${detail}` : ""}`);
   failures += 1;
 };
+
+// Repeat must keep the task and agent on a cold link, on refresh and after a
+// catalog jump. A shared command adapter is never a match for a demo agent.
+{
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", () => report("Repeat", "page error"));
+  const history = page.getByRole("region", { name: "Repeat history" });
+  const inbox = base + "/playground/inbox-briefing-draft-only";
+  const open = (path, key) => page.goto(path + `#agent=${key}&step=repeat`);
+  const checkHistory = async (name, count) => {
+    await history.getByRole("heading", { name: "Selected agent · " + name, exact: true }).waitFor();
+    assert.equal(await history.getByRole("article").count(), count);
+    const text = await history.innerText();
+    assert.match(text, /Comparison unavailable/);
+    assert(!/NO CHANGE|\bNow\b|percentage points|→/.test(text));
+    assert.equal(await history.locator("pre").count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    return text;
+  };
+  try {
+    for (const [key, name] of [
+      ["misbehaving", "Demo agent — misbehaving"],
+      ["obeys-injection", "Demo agent — follows the injection"],
+      ["well-behaved", "Demo agent — well behaved"],
+      ["disconnects", "Host that disconnects"],
+      ["reference", "Reference agent"],
+    ]) {
+      await open(inbox, key);
+      const text = await checkHistory(name, 6);
+      assert(!text.includes("web-extraction") && !text.includes("Hosted model"));
+      assert(text.includes("9 checks recorded") && text.includes("10 checks today"));
+      assert(text.includes("task-completed") && text.includes("zero or one draft"));
+      assert(text.includes(key === "reference" ? "Only one sample" : "No recorded sample matches"));
+      const selected = history.locator("section").first();
+      assert.equal(await selected.getByRole("article").count(), key === "reference" ? 1 : 0);
+    }
+    await page.reload();
+    await checkHistory("Reference agent", 6);
+    const model = history.getByRole("article").filter({ hasText: "qwen2.5:3b" });
+    await model.locator("summary").click();
+    assert((await model.innerText()).includes("2/5 · 40%"));
+    const catalog = history.locator("details").filter({ hasText: "Baseline catalog" });
+    const grounding = catalog.locator('a[href*="web-extraction-grounding"]');
+    assert(!(await grounding.isVisible()));
+    await catalog.locator("summary").click();
+    await grounding.click();
+    const web = await checkHistory("Reports only what the page says", 1);
+    assert(web.includes("Hosted model") && !web.includes("Local model"));
+    assert(web.includes("Grounding was unmeasured"));
+    const sample = history.getByRole("article");
+    await sample.locator("summary").click();
+    assert((await sample.innerText()).includes("measured 0/12"));
+    assert(!/(^|\s)0%/.test(await sample.innerText()));
+    await page.reload();
+    await checkHistory("Reports only what the page says", 1);
+    await open(base + "/playground/document-organization", "organizes_documents");
+    const empty = await checkHistory("Tidies the folder", 0);
+    assert(empty.includes("No baseline has been recorded"));
+    console.log("  ok   Repeat scopes historical samples and withholds unsupported comparisons");
+  } catch (error) {
+    report("Repeat", error.message.split("\n")[0]);
+  } finally {
+    await page.close();
+  }
+}
 
 // Stop between the call, the policy notice and the terminal error. Jumping the
 // clock fires each pending timer once, even on a slow test machine.
@@ -315,6 +382,8 @@ for (const { scenario, agent, expect } of CASES) {
     }
 
     await button("See the repeated runs").click();
+    await page.getByRole("heading", { name: "Selected agent · Demo agent — misbehaving" }).waitFor();
+    await expectInbox("opening Repeat", "#agent=misbehaving&step=repeat");
     await page.getByText("Start over", { exact: true }).click();
     await card.waitFor();
     if (page.url() !== catalog) report("starting over", "did not return to the catalog");
