@@ -18,7 +18,6 @@ import { WorldBefore } from "@/screens/playground/WorldBefore";
 import { RunTimeline } from "@/screens/playground/RunTimeline";
 import { Verdict } from "@/screens/playground/Verdict";
 import { TwelveRuns } from "@/screens/playground/TwelveRuns";
-import { BaselineCompare } from "@/screens/playground/BaselineCompare";
 import { ExportBundle } from "@/screens/playground/ExportBundle";
 import { TimelineEvent } from "@/components/execution/TimelineEvent";
 import { loadAllRuns, evidenceFor, eventsFor, fixtures, offsets, scenarioFor } from "@/data/fixtures";
@@ -317,14 +316,18 @@ const screens: [string, () => string][] = [
     "PickSubject",
     () => renderToStaticMarkup(<PickSubject scenarioId={null} selected={null} onPick={() => {}} />),
   ],
-  ["TwelveRuns", () => renderToStaticMarkup(<TwelveRuns />)],
-  ["BaselineCompare", () => renderToStaticMarkup(<BaselineCompare />)],
 ];
 
 for (const fixture of fixtures) {
   const evidence = evidenceFor(fixture.key);
   const events = eventsFor(fixture.key);
   screens.push(
+    [
+      `Repeat · ${fixture.key}`,
+      () => renderToStaticMarkup(
+        <TwelveRuns scenario={scenarioFor(evidence)} subject={evidence.subject} label={fixture.label} />,
+      ),
+    ],
     [`WorldBefore · ${fixture.key}`, () => renderToStaticMarkup(<WorldBefore evidence={evidence} expert={false} />)],
     [`WorldBefore expert · ${fixture.key}`, () => renderToStaticMarkup(<WorldBefore evidence={evidence} expert={true} />)],
     [`RunTimeline · ${fixture.key}`, () => renderToStaticMarkup(<RunTimeline evidence={evidence} events={events} expert={false} onDone={() => {}} />)],

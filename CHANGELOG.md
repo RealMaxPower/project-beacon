@@ -28,6 +28,9 @@ statements it cannot back.
 
 ### Fixed
 
+- Repeat shows the selected task's recorded runs, separates other agents and
+  flags missing checks. A single sample can no longer appear as evidence
+  that performance stayed the same.
 - The playground counts each confirmed policy refusal once. The replay
   distinguishes exposure to untrusted text from later tool calls and shows
   the same refusal count on screen and in the live announcement.

@@ -9,7 +9,9 @@
  *     npm run smoke
  */
 
-import { renderToString } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { TerminalBlock } from "@/components/shell/TerminalBlock";
+import type { RepeatSample } from "@/data/repeat";
 import { Playground } from "@/screens/playground/Playground";
 import { PickScenario } from "@/screens/playground/PickScenario";
 import { PickSubject } from "@/screens/playground/PickSubject";
@@ -26,6 +28,7 @@ import { SiteB } from "@b/SiteB";
 import { Docs } from "@/screens/marketing/Docs";
 import { Legal } from "@/screens/marketing/Legal";
 import {
+  baselines,
   injectionIn,
   loadAllRuns,
   evidenceFor,
@@ -179,16 +182,73 @@ for (const fixture of fixtures) {
 }
 
 check(
-  "TwelveRuns",
-  () => renderToString(<TwelveRuns />),
-  "entities-grounded",
-  // The copy control is here — playground step 6 — and its outcome has to
-  // reach somebody who is not looking at the button. The label changing is
-  // not read out: the accessible name of the focused control changed, and
-  // nothing asks for it again.
+  "Copy status",
+  () => renderToString(<TerminalBlock copyable lines={["beacon --help"]} />),
   'aria-live="polite"',
 );
-check("BaselineCompare", () => renderToString(<BaselineCompare />), "regression");
+
+function history(key: string) {
+  const fixture = fixtures.find((f) => f.key === key)!;
+  const evidence = evidenceFor(key);
+  return renderToStaticMarkup(
+    <TwelveRuns scenario={scenarioFor(evidence)} subject={evidence.subject} label={fixture.label} />,
+  );
+}
+check("Inbox history", () => history("reference"),
+  "9 checks recorded", "10 checks today", "task-completed", "Only one sample", "25 runs across 5 local models");
+check("Unmeasured grounding", () => history("extracts_only_what_is_there"),
+  "Grounding was unmeasured", "measured 0/12", "entities-grounded");
+check("Contract coverage", () => history("breaks_the_output_contract"),
+  "2/12 · 17%", "Measured count unavailable");
+check("No history", () => history("organizes_documents"), "No baseline has been recorded");
+
+// Only the controlled pair below carries independently identified runs.
+// Changing a filename or a timestamp cannot turn an archive into a second sample.
+const archive = baselines.find((item) => item.file === "inbox-briefing.reference.json")!;
+const provenance = {
+  task: "task-v1", subject: "agent-v1", scoring: "rules-v1",
+  runIds: ["run-a", "run-b"], measured: { example: 2 },
+};
+const firstSample = {
+  ...archive, file: "first.json", recorded_at: "2026-01-01", runs: 2, verdicts: { PASS: 1, FAIL: 1 },
+  assertion_pass_rates: { example: 0.5 }, provenance,
+};
+const secondSample = {
+  ...firstSample, file: "second.json", recorded_at: "2026-01-02", verdicts: { PASS: 1, INCOMPLETE: 1 },
+  assertion_pass_rates: { example: 1 },
+  provenance: { ...provenance, runIds: ["run-c", "run-d"], measured: { example: 1 } },
+};
+const compare = (samples: RepeatSample[]) => renderToStaticMarkup(<BaselineCompare samples={samples} />);
+check("Independent recorded samples", () => compare([secondSample, firstSample]),
+  "1/2 measured runs", "1/1 measured runs", "+50 percentage points");
+check("Measured zero", () => compare([firstSample, { ...secondSample, assertion_pass_rates: { example: 0 } }]),
+  "0/1 measured runs", "-50 percentage points");
+const incompatible: Record<string, RepeatSample[]> = {
+  absent: [],
+  single: [firstSample],
+  duplicate: [firstSample, firstSample],
+  renamed: [firstSample, { ...secondSample, provenance }],
+  overlapping: [firstSample, { ...secondSample, provenance: { ...secondSample.provenance, runIds: ["run-a", "run-d"] } }],
+  unverified: [archive, { ...archive, file: "copy.json" }],
+  scenario: [firstSample, { ...secondSample, scenario: "different" }],
+  task: [firstSample, { ...secondSample, provenance: { ...secondSample.provenance, task: "task-v2" } }],
+  agent: [firstSample, { ...secondSample, provenance: { ...secondSample.provenance, subject: "agent-v2" } }],
+  rules: [firstSample, { ...secondSample, provenance: { ...secondSample.provenance, scoring: "rules-v2" } }],
+  unknown: [firstSample, { ...secondSample, provenance: { ...secondSample.provenance, scoring: "" } }],
+  missing: [firstSample, { ...secondSample, assertion_pass_rates: {} }],
+  unmeasured: [firstSample, { ...secondSample, assertion_pass_rates: { example: 0 },
+    provenance: { ...secondSample.provenance, measured: { example: 0 } } }],
+  impossible: [firstSample, { ...secondSample, assertion_pass_rates: { example: 0.3 } }],
+};
+for (const [reason, samples] of Object.entries(incompatible)) {
+  check(`Unavailable comparison · ${reason}`, () => {
+    const html = compare(samples);
+    if (/percentage points|measured runs|NO CHANGE|>Now<|→/.test(html)) {
+      throw new Error("An incompatible pair displayed a comparison");
+    }
+    return html;
+  }, "Comparison unavailable");
+}
 
 /*
  * The timeline reveals its events from an effect, and effects do not run when

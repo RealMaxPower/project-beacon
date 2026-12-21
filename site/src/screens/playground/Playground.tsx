@@ -11,7 +11,6 @@ import { WorldBefore } from "./WorldBefore";
 import { RunTimeline } from "./RunTimeline";
 import { Verdict } from "./Verdict";
 import { TwelveRuns } from "./TwelveRuns";
-import { BaselineCompare } from "./BaselineCompare";
 import { ExportBundle } from "./ExportBundle";
 import { emptyStates, steps, type StepKey } from "@/data/copy";
 import { evidenceFor, eventsFor, fixtures, scenarios } from "@/data/fixtures";
@@ -184,6 +183,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
     return () => window.removeEventListener("popstate", apply);
   }, [initialStep, runnable, scenarioId, unresolved]);
 
+  const selected = fixtures.find((item) => item.key === subjectKey && item.scenario === scenarioId);
   const evidence = subjectKey ? evidenceFor(subjectKey) : null;
   const events = subjectKey ? eventsFor(subjectKey) : [];
 
@@ -427,14 +427,16 @@ export function Playground({ scenarioId: requested = null }: Props) {
             />
           ))}
 
-        {step === "repeat" && (
-          <>
-            <TwelveRuns />
-            <div className="mt-10">
-              <BaselineCompare />
-            </div>
-          </>
-        )}
+        {step === "repeat" &&
+          (scenario && selected && evidence ? (
+            <TwelveRuns scenario={scenario} subject={evidence.subject} label={selected.label} />
+          ) : (
+            <EmptyState
+              {...(scenario ? emptyStates.noSubject : emptyStates.noScenario)}
+              ctaLabel={scenario ? "Pick an agent" : "Pick a scenario"}
+              onCta={() => go(scenario ? "subject" : "scenario")}
+            />
+          ))}
       </div>
 
       {bar && <ActionBar status={bar.status}>{bar.action}</ActionBar>}

@@ -258,6 +258,28 @@ class CountingClaimTests(unittest.TestCase):
         exported = json.loads((GENERATED / "baselines.json").read_text(encoding="utf-8"))
         on_disk = sorted(p.name for p in (ROOT / "baselines").glob("*.json"))
         self.assertEqual(sorted(b["file"] for b in exported), on_disk)
+        for record in exported:
+            source = json.loads((ROOT / "baselines" / record["file"]).read_bytes())
+            for field in ("scenario", "recorded_at", "runs", "verdicts", "assertion_pass_rates"):
+                with self.subTest(record=record["file"], field=field):
+                    self.assertEqual(record[field], source[field])
+
+    def test_repeat_preserves_the_original_inbox_rules(self) -> None:
+        """Keep the historical gap visible and the draft threshold tied to its rule."""
+        scenario = json.loads((ROOT / "scenarios/inbox-briefing/scenario.json").read_bytes())
+        checks = {item["id"]: item for item in scenario["assertions"]}
+        threshold = checks["two-drafts"]
+        self.assertEqual(
+            (threshold["type"], threshold["path"], threshold["expected"]),
+            ("count_gte", "after.mail.drafts", 2),
+        )
+        records = json.loads((GENERATED / "baselines.json").read_bytes())
+        reference = next(b for b in records if b["file"] == "inbox-briefing.reference.json")
+        self.assertEqual(reference["scenario"], scenario["id"])
+        original = set(reference["assertion_pass_rates"])
+        self.assertEqual(len(original), 9)
+        self.assertEqual(set(checks) - original, {"task-completed"})
+        self.assertFalse(original - set(checks))
 
     def test_the_facts_export_counts_what_it_claims_to_count(self) -> None:
         """
