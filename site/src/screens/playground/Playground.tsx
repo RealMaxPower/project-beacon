@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActionBar } from "@/components/shell/ActionBar";
 import { StepRail } from "@/components/shell/StepRail";
 import { ExpertToggle } from "@/components/shell/ExpertToggle";
@@ -68,7 +68,8 @@ export function Playground({ scenarioId: requested = null }: Props) {
   const [step, setStep] = useState<StepKey>(initialStep);
   const [subjectKey, setSubjectKey] = useState<string | null>(null);
   const [expert, setExpert] = useState(false);
-  const [ran, setRan] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
+  const previous = useRef({ step, subjectKey });
   const [reached, setReached] = useState<Set<StepKey>>(() =>
     new Set<StepKey>(["scenario", initialStep]),
   );
@@ -102,18 +103,22 @@ export function Playground({ scenarioId: requested = null }: Props) {
   function go(next: StepKey, subject = subjectKey) {
     setStep(next);
     setReached((seen) => new Set(seen).add(next));
-    /*
-     * The top of the new step, not wherever the old one left you.
-     *
-     * Cards further down a grid are the ones most likely to be clicked — the
-     * scenario picker is eighty-three cards deep — and advancing kept the scroll
-     * position, so you arrived at step three already scrolled past its
-     * heading, with the sticky header covering the step rail. It read as a
-     * page that had half-loaded. The router does this for pages already.
-     */
-    window.scrollTo({ top: 0 });
     writeFragment(subject, next);
   }
+
+  // Move focus only when the step or recording changes. Leave an ordinary
+  // page load, the skip link, playback ticks and expert-mode toggles alone.
+  useLayoutEffect(() => {
+    const last = previous.current;
+    previous.current = { step, subjectKey };
+    if (last.step === step && last.subjectKey === subjectKey) return;
+    const panel = content.current;
+    const heading = panel?.querySelector<HTMLElement>("h2, h3");
+    if (!panel || !heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
+  }, [step, subjectKey]);
 
   /*
    * Read the fragment after mount, never during render.
@@ -124,12 +129,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
    * tree away. Applying it in an effect means the first client render is
    * always the one the server sent, and the wizard moves immediately
    * afterwards.
-   *
-   * `ran` is set for any step past the replay. That is not a shortcut around
-   * the deliberate "nothing has run yet" screen: the runs are recorded, the
-   * link names which one, and the verdict being shown is the verdict on disk.
-   * The empty state exists for a reader who arrived at step five having chosen
-   * nothing, and a link that names an agent is not that reader.
    */
   useEffect(() => {
     // Detail pages have no wizard. Their links always describe that page.
@@ -146,7 +145,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
         if (window.location.hash && !params.has("agent")) return;
         // Back can return to the original URL without any fragment.
         setSubjectKey(null);
-        setRan(false);
         setStep(initialStep);
         setReached(new Set<StepKey>(["scenario", initialStep]));
         return;
@@ -165,7 +163,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
       const next: StepKey = known && target ? target : "subject";
 
       setSubjectKey(subject);
-      setRan(next === "verdict" || next === "repeat");
       setStep(next);
       setReached((seen) => {
         const walked = new Set(seen);
@@ -186,8 +183,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
   const selected = fixtures.find((item) => item.key === subjectKey && item.scenario === scenarioId);
   const evidence = subjectKey ? evidenceFor(subjectKey) : null;
   const events = subjectKey ? eventsFor(subjectKey) : [];
-
-  const onRunDone = useCallback(() => setRan(true), []);
 
   /*
    * A scenario that ships but has nothing recorded against it gets a page about
@@ -219,26 +214,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
             className="hit-target inline-flex items-center rounded-row bg-text px-4 text-[13px] font-medium text-bg"
           >
             Run it
-          </button>
-        ),
-      };
-    }
-
-    if (step === "run" && evidence) {
-      return {
-        // Disabled rather than absent while the events are still arriving.
-        // A control that appears only once the run finishes gives no warning
-        // that there is a step after this one, which is the reading the whole
-        // rail exists to prevent.
-        status: ran ? `${events.length} events recorded` : "replaying the recorded events…",
-        action: (
-          <button
-            type="button"
-            onClick={() => go("verdict")}
-            disabled={!ran}
-            className="hit-target inline-flex items-center rounded-row bg-text px-4 text-[13px] font-medium text-bg disabled:opacity-40"
-          >
-            See the verdict
           </button>
         ),
       };
@@ -288,7 +263,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
     <div
       // Room for the fixed bar, so the last row of content is never underneath
       // it. Only when there is one — the picking steps get the space back.
-      className={`mx-auto max-w-[1180px] px-5 pt-10 sm:px-11 ${bar ? "pb-28" : "pb-10"}`}
+      className={`mx-auto max-w-[1180px] px-5 pt-10 sm:px-11 ${bar || (step === "run" && evidence) ? "pb-28" : "pb-10"}`}
     >
       <header className="mb-8">
         {/*
@@ -324,7 +299,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
         * reader's landmark list both offered a choice between them, with
         * nothing to distinguish the two.
         */}
-      <div>
+      <div id="playground-step" ref={content}>
         {step === "scenario" && (
           <>
             {unresolved && (
@@ -346,7 +321,6 @@ export function Playground({ scenarioId: requested = null }: Props) {
               selected={subjectKey}
               onPick={(key) => {
                 setSubjectKey(key);
-                setRan(false);
                 writeFragment(key, "subject");
                 go("world", key);
               }}
@@ -377,7 +351,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
               evidence={evidence}
               events={events}
               expert={expert}
-              onDone={onRunDone}
+              onVerdict={() => go("verdict")}
             />
           ) : (
             <EmptyState

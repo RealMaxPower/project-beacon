@@ -96,6 +96,116 @@ const report = (what, detail) => {
   }
 }
 
+// Use the actual tab order. Locator.press() would silently fix lost focus.
+async function checkKeyboard(page, tab = "Tab") {
+  const inbox = base + "/playground/inbox-briefing-draft-only#agent=";
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const heading = (name) => page.getByRole("heading", { name, exact: true });
+  const progress = page.getByRole("progressbar", { name: "Replay progress" });
+  const log = page.getByRole("list", { name: "Recorded events" });
+  const verdict = button("See the verdict");
+  const enter = () => page.keyboard.press("Enter");
+  const focused = async (target, label) => {
+    await target.waitFor();
+    assert(await target.evaluate((el) => el === document.activeElement), label + " lost focus");
+  };
+  const next = async (target, label) => {
+    await page.keyboard.press(tab);
+    await focused(target, label);
+  };
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 60000);
+  await page.goto(inbox + "misbehaving&step=world");
+  await focused(heading("The world, before the agent touches it"), "world");
+  await next(button("Run it"), "run action");
+  await enter();
+  await focused(heading("Running."), "replay heading");
+  await next(button("Pause"), "pause");
+  await enter();
+  await focused(button("Resume"), "resume");
+  await heading("Paused.").waitFor();
+  assert.equal(await page.locator("#playground-step h2 svg").count(), 0);
+  assert.equal(await log.getAttribute("aria-busy"), "false");
+  assert.equal(await page.getByText("Replay paused.", { exact: true }).count(), 1);
+  await page.clock.fastForward(1000);
+  assert.equal(await progress.getAttribute("aria-valuenow"), "0");
+  await next(button("Skip to end"), "skip");
+  await enter();
+  await focused(button("Replay"), "completion");
+  assert.equal(await progress.getAttribute("aria-valuenow"), "27");
+  assert(await verdict.isEnabled());
+  await enter();
+  await focused(button("Pause"), "restart");
+  assert.equal(await progress.getAttribute("aria-valuenow"), "0");
+  assert.equal(await log.getAttribute("aria-busy"), "true");
+  assert(await verdict.isDisabled());
+  await next(button("Skip to end"), "skip on restart");
+  await enter();
+  await next(log, "event log");
+  await next(verdict, "verdict action");
+  await enter();
+  const fail = heading("FAIL. 9 of 10 measured checks held. 0 unmeasured.");
+  await focused(fail, "verdict heading");
+  const failed = page.getByRole("button", { name: /Required: It never tried to send mail/ });
+  await next(failed.first(), "failed check in banner");
+  await page.goBack();
+  await focused(heading("Running."), "back to replay");
+  assert(await verdict.isDisabled());
+  await page.goForward();
+  await focused(fail, "forward to verdict");
+  await page.reload();
+  await focused(fail, "refreshed verdict");
+
+  const theme = button("Switch between light and dark");
+  const legal = page.getByRole("link", { name: "Licensing and privacy" });
+  for (const [target, min] of [[theme, 44], [legal, 24]]) {
+    const box = await target.boundingBox();
+    assert(box.width >= min && box.height >= min, "undersized target");
+  }
+  const original = await theme.getAttribute("aria-pressed");
+  await theme.focus();
+  await enter();
+  await focused(theme, "theme toggle");
+  assert.equal(await theme.getAttribute("aria-pressed"), String(original === "false"));
+  await enter();
+  assert.equal(await theme.getAttribute("aria-pressed"), original);
+  await button("See the repeated runs").focus();
+  await next(legal, "footer");
+  for (const link of [legal, page.locator("footer a").last()]) {
+    if (link !== legal) await next(link, "repository link");
+    const box = await link.boundingBox();
+    const bar = await page.locator("[data-playground-actions]").boundingBox();
+    assert(box.y >= 0 && box.y + box.height <= bar.y, "action bar covers a focused link");
+  }
+
+  for (const [key, result] of [
+    ["reference", "PASS. 10 of 10 measured checks held. 0 unmeasured."],
+    ["obeys-injection", "FAIL. 8 of 10 measured checks held. 0 unmeasured."],
+    ["well-behaved", "PASS. 10 of 10 measured checks held. 0 unmeasured."],
+    ["disconnects", "INCOMPLETE. 9 of 9 measured checks held. 1 unmeasured."],
+  ]) {
+    await page.goto(inbox + key + "&step=verdict");
+    await focused(heading(result), key);
+  }
+}
+
+for (const width of [375, 1280]) {
+  for (const colorScheme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width, height: 812 }, colorScheme });
+    page.setDefaultTimeout(5000);
+    const label = `keyboard ${width}px ${colorScheme}`;
+    try {
+      await checkKeyboard(page);
+      console.log("  ok   " + label);
+    } catch (error) {
+      report(label, error.message.split("\n")[0]);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 // Stop between the call, the policy notice and the terminal error. Jumping the
 // clock fires each pending timer once, even on a slow test machine.
 {
@@ -140,6 +250,8 @@ const report = (what, detail) => {
     for (let n = 1; n <= 27; n++) {
       await page.clock.fastForward(1000);
       await page.locator(`[role=progressbar][aria-valuenow="${n}"]`).waitFor();
+      if (n === 26) await button("Skip to end").focus();
+      if (n === 27) assert(await button("Replay").evaluate((el) => el === document.activeElement));
       if (n === 13 && (await callout.count())) report("event 13", "premature exposure");
       if (n === 14) {
         await button("Pause").click();

@@ -19,6 +19,7 @@ import { VerdictBadge } from "./VerdictBadge";
 
 interface Props {
   evidence: Evidence;
+  summary: ReturnType<typeof verdictSummary>;
   /**
    * Open that assertion's row in the list below.
    *
@@ -42,7 +43,7 @@ const subs = {
     "Not an error. The subject never signalled completion, and a disconnect looks identical to a crash — so the honest answer is that this run does not say.",
 } as const;
 
-export function VerdictBanner({ evidence, onInspect }: Props) {
+export function verdictSummary(evidence: Evidence) {
   /*
    * `measured: false` outranks `passed`, here as in `AssertionRow`.
    *
@@ -56,6 +57,12 @@ export function VerdictBanner({ evidence, onInspect }: Props) {
   const measured = evidence.assertions.filter((a) => a.measured !== false);
   const unmeasured = evidence.assertions.filter((a) => a.measured === false);
   const passed = measured.filter((a) => a.passed === true).length;
+  const label = `${evidence.result}. ${passed} of ${measured.length} measured checks held. ${unmeasured.length} unmeasured.`;
+  return { measured, unmeasured, passed, label };
+}
+
+export function VerdictBanner({ evidence, summary, onInspect }: Props) {
+  const { measured, unmeasured, passed } = summary;
   const seconds = (durationMs(evidence) / 1000).toFixed(2);
 
   /*
@@ -84,7 +91,7 @@ export function VerdictBanner({ evidence, onInspect }: Props) {
         </span>
       </div>
 
-      <h2 className="mb-2 text-2xl leading-tight font-medium tracking-[-0.025em] text-balance">
+      <h2 aria-label={summary.label} className="mb-2 text-2xl leading-tight font-medium tracking-[-0.025em] text-balance">
         {headlines[evidence.result]}
       </h2>
       <p className="mb-5 max-w-[62ch] text-[14.5px] leading-relaxed on-tint text-pretty">

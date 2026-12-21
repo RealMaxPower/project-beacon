@@ -16,7 +16,7 @@
  *   - horizontal overflow of the document, which is a scrollbar the design
  *     never asked for;
  *   - text clipped by a fixed height;
- *   - controls smaller than the 44px hit target the design system requires;
+ *   - target width and height for controls (44px) and standalone links (24px);
  *   - sticky furniture occupying more than 15% of the viewport;
  *   - anchors that park a section behind that furniture;
  *   - controls hidden inside a scroll container that gives no cue it scrolls.
@@ -534,9 +534,10 @@ const MEASURE = `() => {
       return out;
     })(),
 
-    smallTargets: [...document.querySelectorAll("button, a[href], [role=button]")]
+    smallTargets: [...document.querySelectorAll("button, summary, a[href], [role=button]")]
       .filter((el) => {
         if (el.closest(".sr-only")) return false;
+        if (!el.matches("a[href]:not([role])") || getComputedStyle(el).display !== "inline") return true;
         const parent = el.parentElement;
         if (!parent) return true;
         const siblingText = [...parent.childNodes]
@@ -550,10 +551,11 @@ const MEASURE = `() => {
         r: el.getBoundingClientRect(),
         floor: el.tagName === "A" && !el.getAttribute("role") ? 24 : 44,
       }))
-      .filter(({ r, floor }) => r.height > 0 && r.height < floor)
+      .filter(({ r, floor }) => r.width > 0 && r.height > 0 && (r.width < floor || r.height < floor))
       .map(({ el, r, floor }) => ({
         text: (el.textContent || el.getAttribute("aria-label") || "?").trim().slice(0, 40),
-        h: Math.round(r.height),
+        w: Math.floor(r.width),
+        h: Math.floor(r.height),
         floor,
       })),
 
@@ -783,7 +785,7 @@ for (const [name, hash, scheme, toggleTo, js = true] of ROUTES) {
     for (const target of smallTargets) {
       report(
         where,
-        `hit target ${target.h}px, under the ${target.floor}px ${target.floor === 44 ? "the design system requires" : "WCAG 2.5.8 requires"}: "${target.text}"`,
+        `hit target ${target.w}×${target.h}px, minimum ${target.floor}×${target.floor}px: "${target.text}"`,
       );
     }
 

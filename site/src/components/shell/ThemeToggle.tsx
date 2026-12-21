@@ -101,7 +101,7 @@ export function ThemeToggle({
       aria-pressed={theme === null ? undefined : theme === "dark"}
       aria-label="Switch between light and dark"
       title="Switch between light and dark"
-      className="hit-target inline-flex w-9 items-center justify-center rounded-row border border-line-strong text-text-muted hover:text-text"
+      className="hit-target inline-flex w-11 shrink-0 items-center justify-center rounded-row border border-line-strong text-text-muted hover:text-text"
     >
       {/* A circle half filled — the state, without a word that has to be translated. */}
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">

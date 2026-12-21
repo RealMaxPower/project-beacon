@@ -85,7 +85,7 @@ export function PickScenario({ selected, runnable }: Props) {
               <li key={scenario.slug} className="text-[13px] leading-snug">
                 <a
                   href={`/playground/${scenario.id}`}
-                  className="-mx-2 block rounded-row px-2 py-1.5 no-underline hover:bg-sunken"
+                  className="block rounded-row px-2 py-1.5 no-underline hover:bg-sunken"
                 >
                   <span className="text-text-muted text-pretty">{scenario.name}</span>
                   <span className="mt-0.5 block font-mono text-[11px] text-text-faint">

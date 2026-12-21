@@ -28,6 +28,11 @@ statements it cannot back.
 
 ### Fixed
 
+- Playground navigation focuses the new step and names the verdict with
+  measured and unmeasured counts. Pausing updates the replay status.
+  Finished runs can replay without losing keyboard focus. The theme button
+  now measures 44 × 44 CSS pixels.
+
 - Repeat shows the selected task's recorded runs, separates other agents and
   flags missing checks. A single sample can no longer appear as evidence
   that performance stayed the same.
