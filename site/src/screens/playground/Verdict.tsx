@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { VerdictBanner, verdictSummary } from "@/components/verdict/VerdictBanner";
+import { RunGuidance } from "@/components/verdict/RunGuidance";
 import { AssertionRow } from "@/components/verdict/AssertionRow";
 import { StateDiff } from "@/components/verdict/StateDiff";
 import { ArtifactPanel } from "@/components/verdict/ArtifactPanel";
@@ -32,6 +33,7 @@ export function Verdict({ evidence, events, expert }: Props) {
         <h2 aria-label={summary.label} className="text-2xl leading-tight font-medium tracking-[-0.025em]">
           The evidence bundle, as written.
         </h2>
+        <RunGuidance evidence={evidence} events={events} />
         <JsonViewer source={bundleSource(evidence.run_id, "evidence.json")} label="evidence.json" maxHeight={560} />
         <LimitationsBlock items={evidence.limitations} />
       </section>
@@ -40,7 +42,7 @@ export function Verdict({ evidence, events, expert }: Props) {
 
   return (
     <section className="flex flex-col gap-5">
-      <VerdictBanner evidence={evidence} summary={summary} onInspect={setOpen} />
+      <VerdictBanner evidence={evidence} events={events} summary={summary} onInspect={setOpen} />
 
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         {/*

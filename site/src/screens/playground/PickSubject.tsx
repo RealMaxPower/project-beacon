@@ -29,9 +29,8 @@ export function PickSubject({ scenarioId, selected, onPick }: Props) {
           Which agent should try it?
         </h2>
         <p className="max-w-[64ch] text-[15px] leading-relaxed text-text-muted text-pretty">
-          The expected verdict is on the card before you run it. These are recorded runs, so
-          nothing is being hidden from you — and watching a check fail is the only proof it
-          measures anything.
+          These scripted agents show how each check works. Choose a recording to replay it
+          in your browser. The Repeat step lists historical model runs separately where available.
         </p>
       </header>
 

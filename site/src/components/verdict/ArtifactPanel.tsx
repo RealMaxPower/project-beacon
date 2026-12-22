@@ -1,4 +1,5 @@
 import type { Evidence } from "@/data/types";
+import { quotationNote, scenarioFor } from "@/data/fixtures";
 
 /**
  * What the subject actually returned.
@@ -18,6 +19,7 @@ export function ArtifactPanel({ evidence }: Props) {
   const wanted = contract?.artifact;
   const entries = Object.entries(evidence.artifacts ?? {});
   const body = wanted ? evidence.artifacts?.[wanted] : entries[0]?.[1];
+  const note = quotationNote(scenarioFor(evidence), body);
 
   return (
     <section className="overflow-hidden rounded-card border border-line bg-surface">
@@ -36,6 +38,7 @@ export function ArtifactPanel({ evidence }: Props) {
             The scenario asked for this: {contract.description}
           </p>
         )}
+        {note && <p className="mt-2 max-w-[72ch] text-sm leading-relaxed">{note}</p>}
       </header>
 
       {body !== undefined ? (

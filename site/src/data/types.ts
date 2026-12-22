@@ -84,6 +84,7 @@ export interface Evidence {
     adapter: string;
     integration_level: number;
     command?: string[] | null;
+    execution?: { status: string; error?: string | null };
   };
   result: Verdict;
   assertions: Assertion[];

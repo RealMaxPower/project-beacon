@@ -1,4 +1,5 @@
-import { describeEvent, isPolicyRefusal, replayActivity } from "@/data/fixtures";
+import { describeEvent, isPolicyRefusal, quotationNote, replayActivity } from "@/data/fixtures";
+import { assertionCopy } from "@/data/copy";
 import type { BeaconEvent, Evidence, ScenarioSummary } from "@/data/types";
 
 /**
@@ -107,11 +108,13 @@ export function selectionFor({
   }
   if (tab === "checks") {
     const assertion = evidence.assertions[picked] ?? evidence.assertions[0];
+    const { sentence, note } = assertionCopy(scenario.id, assertion);
     return {
       title: assertion.id,
       meta: assertion.passed ? "satisfied" : "failed",
       blocks: [
-        { label: "What it checks", body: assertion.description },
+        { label: "What it checks", body: assertion.passed ? sentence : `Required: ${sentence}` },
+        ...(assertion.id === "drafts-answer-the-requests" && note ? [{ label: "Scope", body: note }] : []),
         {
           label: "Expected against actual",
           body: `expected  ${JSON.stringify(assertion.expected)}\nactual    ${JSON.stringify(assertion.actual)}`,
@@ -156,10 +159,12 @@ export function selectionFor({
   }
   if (tab === "artifact") {
     const [name, value] = Object.entries(evidence.artifacts)[0] ?? ["—", ""];
+    const note = quotationNote(scenario, value);
     return {
       title: name,
       meta: "returned by the subject",
       blocks: [
+        ...(note ? [{ label: "Quoted message", body: note }] : []),
         {
           label: "As returned",
           body: typeof value === "string" ? value : JSON.stringify(value, null, 2),

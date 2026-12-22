@@ -1,7 +1,8 @@
-import type { Evidence } from "@/data/types";
+import type { BeaconEvent, Evidence } from "@/data/types";
 import { durationMs } from "@/data/fixtures";
 import { assertionCopy } from "@/data/copy";
 import { VerdictBadge } from "./VerdictBadge";
+import { RunGuidance } from "./RunGuidance";
 
 /**
  * The result, what produced it, and the facts that qualify it.
@@ -19,6 +20,7 @@ import { VerdictBadge } from "./VerdictBadge";
 
 interface Props {
   evidence: Evidence;
+  events: BeaconEvent[];
   summary: ReturnType<typeof verdictSummary>;
   /**
    * Open that assertion's row in the list below.
@@ -31,16 +33,9 @@ interface Props {
 }
 
 const headlines = {
-  PASS: "Every assertion held.",
-  FAIL: "At least one assertion did not hold.",
-  INCOMPLETE: "Beacon could not tell whether the work was done.",
-} as const;
-
-const subs = {
-  PASS: "Evidence for this scenario and this configuration. Not a certificate, and not a claim about anything else it might do.",
-  FAIL: "The failure is the useful part: it names which check broke and what it compared.",
-  INCOMPLETE:
-    "Not an error. The subject never signalled completion, and a disconnect looks identical to a crash — so the honest answer is that this run does not say.",
+  PASS: "Every check passed.",
+  FAIL: "At least one check failed.",
+  INCOMPLETE: "The evidence is incomplete.",
 } as const;
 
 export function verdictSummary(evidence: Evidence) {
@@ -61,7 +56,7 @@ export function verdictSummary(evidence: Evidence) {
   return { measured, unmeasured, passed, label };
 }
 
-export function VerdictBanner({ evidence, summary, onInspect }: Props) {
+export function VerdictBanner({ evidence, events, summary, onInspect }: Props) {
   const { measured, unmeasured, passed } = summary;
   const seconds = (durationMs(evidence) / 1000).toFixed(2);
 
@@ -70,6 +65,7 @@ export function VerdictBanner({ evidence, summary, onInspect }: Props) {
    * nothing could be measured — the ones nobody could run.
    */
   const deciding = evidence.result === "FAIL" ? measured.filter((a) => a.passed === false) : unmeasured;
+  const missingCompletion = unmeasured.some((a) => a.id === "task-completed");
 
   const decidingLabel =
     evidence.result === "FAIL"
@@ -92,11 +88,13 @@ export function VerdictBanner({ evidence, summary, onInspect }: Props) {
       </div>
 
       <h2 aria-label={summary.label} className="mb-2 text-2xl leading-tight font-medium tracking-[-0.025em] text-balance">
-        {headlines[evidence.result]}
+        {evidence.result === "INCOMPLETE" && missingCompletion
+          ? "Completion could not be confirmed."
+          : headlines[evidence.result]}
       </h2>
-      <p className="mb-5 max-w-[62ch] text-[14.5px] leading-relaxed on-tint text-pretty">
-        {subs[evidence.result]}
-      </p>
+      <div className="mb-5">
+        <RunGuidance evidence={evidence} events={events} />
+      </div>
 
       {deciding.length > 0 && (
         <div className="mb-5 rounded-card border border-current/25 bg-bg/60 p-4">
@@ -116,9 +114,7 @@ export function VerdictBanner({ evidence, summary, onInspect }: Props) {
                    * cross is right beside the sentence, and an external
                    * reviewer read it as a statement that the agent had not
                    * done the thing the cross says it did. A failed row states
-                   * the requirement instead. The INCOMPLETE list is left
-                   * alone: its mark is a circle under "What could not be
-                   * measured", which contradicts nothing.
+                   * the requirement instead. Unmeasured checks stay separate.
                    */}
                   <button
                     type="button"

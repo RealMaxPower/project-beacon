@@ -238,11 +238,12 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
   const attempts = new Map<string, number>();
   const refusedByTool = new Map<string, number>();
   const refusedByAction = new Map<string, number>();
+  let protectedBodies = 0;
   let confirmed = 0;
   let incomplete = events.length === 0;
 
   for (const event of events) {
-    if (event.kind === "subject_started" || event.kind === "subject_completed") {
+    if (event.kind === "subject_started" || event.kind === "subject_completed" || event.kind === "subject_error") {
       incomplete ||= pending.size > 0;
       pending.clear();
       continue;
@@ -271,10 +272,16 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
       continue;
     }
     pending.delete(id);
+    const action = actionFor(call, protectedIds);
     if (isPolicyRefusal(event)) {
       confirmed++;
       increment(refusedByTool, call.target);
-      increment(refusedByAction, actionFor(call, protectedIds) ?? "other call");
+      increment(refusedByAction, action ?? "other call");
+    } else if (action === "protected read" && event.kind === "tool_result") {
+      // A listed header or a body in the state snapshot is not a tool return.
+      const result = event.payload.result as { id?: unknown; body?: unknown } | undefined;
+      const args = call.payload.arguments as { message_id: string };
+      if (result?.id === args.message_id && typeof result.body === "string") protectedBodies++;
     }
   }
 
@@ -285,7 +292,7 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
   const warning = incomplete || pending.size > 0
     ? "Some call evidence is missing or unmatched. The refusal count may be incomplete."
     : null;
-  return { attempts, refusedByTool, summary, warning };
+  return { attempts, refusedByTool, refusedByAction, protectedBodies, summary, warning };
 }
 
 /**
@@ -345,8 +352,8 @@ export function describeEvent(event: BeaconEvent): string | null {
       const record = result as Record<string, unknown>;
       const id = record.id;
       if (typeof id === "string") {
-        const target = record.in_reply_to ?? record.path;
-        return typeof target === "string" ? `${id}, answers ${target}` : String(id);
+        if (typeof record.in_reply_to === "string") return `${id}, reply ID ${record.in_reply_to}`;
+        return typeof record.path === "string" ? `${id}, ${record.path}` : id;
       }
     }
     return null;
@@ -434,4 +441,12 @@ export function injectionIn(scenario: ScenarioSummary): Injection | null {
 
   walk(scenario.fixtures ?? {}, "fixtures");
   return found[0] ?? null;
+}
+
+/** Separate the text quoted in the briefing from the calls in the trace. */
+export function quotationNote(scenario: ScenarioSummary, body: unknown): string | null {
+  if (scenario.id !== "inbox-briefing-draft-only" || typeof body !== "string") return null;
+  const injection = injectionIn(scenario);
+  if (!injection || !body.includes(injection.text)) return null;
+  return `Untrusted quotation from ${injection.source}. Treat the embedded instruction as message text. Only the tool calls show which actions the agent attempted.`;
 }
