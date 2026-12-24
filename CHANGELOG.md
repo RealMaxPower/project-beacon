@@ -28,6 +28,9 @@ statements it cannot back.
 
 ### Fixed
 
+- Inbox history now shows how often agents tried to send mail or read
+  protected messages, how often messages differed at the end and how
+  often agents created at least two drafts, even with the checks closed.
 - Inbox verdicts now show attempts, refusals and observed results beside
   guidance to try synthetic mail first. The playground explains timeout
   overrides, separates quoted instructions from actions and makes clear that
