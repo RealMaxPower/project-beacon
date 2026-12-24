@@ -19,6 +19,7 @@
 
 import assert from "node:assert/strict";
 import { chromium, firefox, webkit } from "playwright";
+import { checkInspector } from "./inspector.mjs";
 import { startStaticServer } from "./serve.mjs";
 
 const { server, base } = await startStaticServer();
@@ -29,6 +30,16 @@ const report = (what, detail) => {
   console.log(`  FAIL ${what}${detail ? `: ${detail}` : ""}`);
   failures += 1;
 };
+
+async function inspector(instance) {
+  try {
+    await checkInspector(instance, base);
+  } catch (error) {
+    report(`${instance.browserType().name()} inspector`, error.message.split("\n")[0]);
+  }
+}
+
+await inspector(browser);
 
 // Repeat must keep the task and agent on a cold link, on refresh and after a
 // catalog jump. A shared command adapter is never a match for a demo agent.
@@ -581,18 +592,8 @@ for (const { scenario, agent, expect } of CASES) {
   }
 }
 
-/*
- * The other two engines, which nothing here had ever loaded.
- *
- * Every check in this repository drives Chromium, so "it works" has meant "it
- * works in Blink" throughout — and the site leans on `@media
- * (prefers-color-scheme)`, `content-visibility`, `color-mix(in oklab)` and
- * `oklab()` tokens, none of which behave identically everywhere. This is
- * deliberately shallow: does each route paint, without a script error and
- * without the document running wider than the window. Layout precision is not
- * asserted across engines, because text metrics legitimately differ and a
- * collision check would report the difference as a defect.
- */
+// Check the inspector in each available engine, then check that the main
+// routes paint in both themes without script errors or horizontal overflow.
 for (const [name, engine] of [["firefox", firefox], ["webkit", webkit]]) {
   let instance;
   try {
@@ -601,6 +602,7 @@ for (const [name, engine] of [["firefox", firefox], ["webkit", webkit]]) {
     console.log(`  ..   ${name} is not installed; skipping (npx playwright install ${name})`);
     continue;
   }
+  await inspector(instance);
   for (const scheme of ["dark", "light"]) {
     const context = await instance.newContext({
       viewport: { width: 1280, height: 900 },
