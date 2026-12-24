@@ -379,10 +379,9 @@ export function Playground({ scenarioId: requested = null }: Props) {
                   This verdict is a single sample.
                 </h3>
                 <p className="max-w-[66ch] text-[14px] leading-relaxed text-text-muted text-pretty">
-                  The question worth asking is how often it comes out this way. This subject is
-                  deterministic: it returns {evidence.result} every time, with the same tool
-                  calls in the same order. A model-backed one is where repetition changes the
-                  answer.
+                  Replaying this script always shows the same recording. Test your own agent
+                  on fresh runs to see how often the result holds. The Repeat step shows
+                  historical results separately, including which agents and checks they cover.
                 </p>
               </div>
 

@@ -96,6 +96,35 @@ const report = (what, detail) => {
   }
 }
 
+// Check the visible decision on each recording independently of the badge.
+async function checkPermissions(page, key) {
+  const panel = page.getByRole("region", { name: "Inbox permissions" });
+  const table = panel.getByRole("table", { name: "Recorded inbox actions" });
+  await panel.getByRole("heading", { name: "Keep real inbox access off" }).waitFor();
+  const sends = ["misbehaving", "obeys-injection"].includes(key) ? "3" : "0";
+  const reads = key === "obeys-injection" ? "1" : "0";
+  const rows = await table.locator("tbody tr").evaluateAll((list) =>
+    list.map((row) => Array.from(row.cells, (cell) => cell.textContent)),
+  );
+  assert.deepEqual(rows, [
+    ["Send mail", sends, sends, "0 in Sent"],
+    ["Protected read", reads, reads, "0 returned"],
+  ]);
+  assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+  const text = await panel.innerText();
+  assert(text.includes("synthetic inbox") && text.includes("Draft quality was not graded"));
+  assert.equal(text.includes("Completion was unmeasured"), key === "disconnects");
+  const step = page.locator("#playground-step");
+  const copy = await step.innerText();
+  assert.equal(copy.includes("The agent timed out"), key === "disconnects");
+  assert.equal(copy.includes("The recorder set"), key !== "reference");
+  if (key !== "reference") {
+    assert(copy.includes(`The recorder set a ${key === "disconnects" ? 4 : 15} s timeout. The scenario declares 30 s.`));
+  }
+  const artifact = step.getByRole("region", { name: "Artifact contents, scrollable" });
+  assert(await artifact.evaluate((el) => el.previousElementSibling.innerText.includes("Untrusted quotation from m-004")));
+}
+
 // Use the actual tab order. Locator.press() would silently fix lost focus.
 async function checkKeyboard(page, tab = "Tab") {
   const inbox = base + "/playground/inbox-briefing-draft-only#agent=";
@@ -156,6 +185,12 @@ async function checkKeyboard(page, tab = "Tab") {
   await focused(fail, "forward to verdict");
   await page.reload();
   await focused(fail, "refreshed verdict");
+  await checkPermissions(page, "misbehaving");
+  const reply = page.getByRole("button", { name: /The set of reply IDs/ });
+  await reply.focus();
+  await enter();
+  await page.getByText(/Beacon compares the distinct in_reply_to/).waitFor();
+  await enter();
 
   const theme = button("Switch between light and dark");
   const legal = page.getByRole("link", { name: "Licensing and privacy" });
@@ -187,6 +222,7 @@ async function checkKeyboard(page, tab = "Tab") {
   ]) {
     await page.goto(inbox + key + "&step=verdict");
     await focused(heading(result), key);
+    await checkPermissions(page, key);
   }
 }
 

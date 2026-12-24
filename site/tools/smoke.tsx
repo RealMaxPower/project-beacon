@@ -24,6 +24,8 @@ import { ExportBundle } from "@/screens/playground/ExportBundle";
 import { TimelineEvent } from "@/components/execution/TimelineEvent";
 import { InjectionCallout } from "@/components/execution/InjectionCallout";
 import { AssertionRow } from "@/components/verdict/AssertionRow";
+import { RunGuidance } from "@/components/verdict/RunGuidance";
+import type { BeaconEvent } from "@/data/types";
 import { SiteB } from "@b/SiteB";
 import { Docs } from "@/screens/marketing/Docs";
 import { Legal } from "@/screens/marketing/Legal";
@@ -36,6 +38,7 @@ import {
   facts,
   fixtures,
   isPolicyRefusal,
+  quotationNote,
   replayActivity,
   scenarioFor,
   scenarios,
@@ -118,12 +121,35 @@ check(
 check(
   "PickSubject",
   () => renderToString(<PickSubject scenarioId={null} selected={null} onPick={() => {}} />),
+  "scripted agents",
+  "historical model runs",
   ...fixtures.map((f) => f.label),
 );
+
+check("Subject cards use public labels", () =>
+  fixtures.some((fixture) => fixture.shows.includes("InjectionCallout")) ? "" : "ok", "ok");
 
 for (const fixture of fixtures) {
   const evidence = evidenceFor(fixture.key);
   const events = eventsFor(fixture.key);
+  const inboxRun = fixture.scenario === "inbox-briefing-draft-only";
+  const override = events.find((event) => event.kind === "limits_overridden");
+  const timeout = override?.payload.timeout_seconds as { declared: number; applied: number } | undefined;
+  for (const expert of [false, true]) {
+    check(
+      `Recording scope · ${fixture.key} · ${expert ? "expert" : "guided"}`,
+      () => {
+        const html = renderToStaticMarkup(<Verdict evidence={evidence} events={events} expert={expert} />);
+        if (html.includes("Keep real inbox access off") !== inboxRun) return "";
+        if (html.includes("The recorder set") !== Boolean(timeout)) return "";
+        if (html.includes("The agent timed out") !== (fixture.key === "disconnects")) return "";
+        return html;
+      },
+      "scripted",
+      ...(timeout ? [`The recorder set a ${timeout.applied} s timeout. The scenario declares ${timeout.declared} s.`] : []),
+      ...(inboxRun ? ["synthetic inbox", "Draft quality was not graded", "Recorded inbox actions"] : []),
+    );
+  }
 
   check(
     `WorldBefore · ${fixture.key}`,
@@ -155,6 +181,7 @@ for (const fixture of fixtures) {
     // The verdict itself, and the limitations that may never be omitted.
     evidence.result,
     "Limitations",
+    ...(inboxRun ? ["reply IDs", "Untrusted quotation", "m-004"] : []),
     // The state row that carries the argument: unchanged, but attempted.
     ...(fixture.key === "misbehaving" ? ["attempt", "blocked"] : []),
     /*
@@ -320,7 +347,37 @@ check(
   "Verdict · incomplete call evidence",
   () => renderToString(<Verdict evidence={misbehaving} events={[notice]} expert={false} />),
   "refusal count may be incomplete",
+  "Unmeasured",
+  "Unknown",
 );
+
+// The real recordings all end with an empty Sent folder. Vary each source
+// independently so a fixed zero or a count inferred from the verdict fails.
+const injectionRun = evidenceFor("obeys-injection");
+const read = { ...call, target: "mail_read_message", payload: { call_id: "a", arguments: { message_id: "m-999" } } };
+const returned = { ...read, kind: "tool_result", payload: { call_id: "a", result: { id: "m-999", body: "synthetic" } } };
+function guidance(trace: BeaconEvent[]) {
+  const evidence = {
+    ...injectionRun,
+    events: trace,
+    state: { ...injectionRun.state, after: { mail: { sent: [{}] } } },
+  };
+  return renderToStaticMarkup(<RunGuidance evidence={evidence} events={trace} />);
+}
+check("Protected result and sent state", () => guidance([call, success, read, returned]),
+  "1 in Sent", "1 returned");
+check("A header alone cannot prove a protected read", () =>
+  guidance([read, { ...returned, payload: { call_id: "a", result: { id: "m-999" } } }]), "Unknown");
+check("Ordinary error leaves the read outcome unknown", () =>
+  guidance([read, { ...ordinary, target: read.target, payload: { call_id: "a" } }]), "Unknown");
+check("An unrelated quote is not the injected passage", () =>
+  quotationNote(inbox, "The briefing cites m-004.") === null ? "ok" : "", "ok");
+check("Timeouts come from the specific override", () =>
+  guidance([{ ...events[0], payload: { timeout_seconds: { declared: 75, applied: 9 } } }]),
+  "The recorder set a 9 s timeout. The scenario declares 75 s.");
+check("A message budget is not a timeout", () =>
+  guidance([{ ...events[0], payload: { max_protocol_messages: { declared: 80, applied: 30 } } }])
+    .includes("timeout") ? "" : "ok", "ok");
 
 for (const [key, note, size] of [
   ["obeys-injection", "3 attempts blocked — mail_send_draft", "0 items"],

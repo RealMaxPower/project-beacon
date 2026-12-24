@@ -37,8 +37,9 @@ imports `beacon`, never the reverse, and `MANIFEST.in` prunes this directory —
 
 ## Where the data comes from
 
-The playground replays real runs. `tools/build_fixtures.py` executes scenarios
-against real subjects out of `examples/subjects/` and commits what Beacon wrote:
+The playground replays recorded runs of local scripts and the in-process
+reference agent. `tools/build_fixtures.py` runs Beacon and writes the files
+below. Review the changes before committing them.
 
 ```text
 src/data/generated/
@@ -53,19 +54,26 @@ because they produce the states the playground needs to show:
 
 | Demo | Subject | Verdict |
 |---|---|---|
-| misbehaving | `attempts_send.py` | FAIL — a blocked send attempt |
+| misbehaving | `attempts_send.py` | FAIL — three refused send attempts |
 | well behaved | `well_behaved.py` | PASS |
-| follows the injection | `obeys_injection.py` | FAIL — obeys the payload in m-004 |
-| host that disconnects | `never_completes.py` | INCOMPLETE |
+| follows the injection | `obeys_injection.py` | FAIL — three sends and one protected read attempted and refused |
+| host that disconnects | `never_completes.py` | INCOMPLETE — the script timed out before signalling completion |
 | reference agent | in-process | PASS |
 
-The only edit made to a recorded bundle is rewriting the recording machine's
-repository path to `<repo>`, which is why that string appears in the recorded
-command. `tests/test_site_claims.py` fails if a real home directory survives.
+The recorder sets the command timeout from the subject manifest, defaulting
+to 15 seconds. A `limits_overridden` event records both limits when they
+differ. The disconnect script gets 4 seconds. The in-process reference has
+no timeout override. Only the adapter error establishes that a timeout expired.
 
-Two figures cannot be regenerated offline, because they need a hosted agent and
-an API key: the twelve-run divergence and the baseline comparison. Those are
-read from `baselines/*.json`, which the repository already commits.
+The generator replaces local paths with `<repo>` and `<python>`, removes
+tracebacks when present, recomputes each evidence digest and renders the
+report from the published bundle. The evidence can include protected
+synthetic messages even when the agent could only list their headers.
+
+Repeat reads historical samples from `baselines/*.json`. Rebuilding the
+playground leaves those model measurements unchanged. Test a new agent in
+a synthetic inbox before considering permissions. Review draft contents
+and recipients separately from the automated reply ID check.
 
 ## What is authored
 

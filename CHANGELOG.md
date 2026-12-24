@@ -28,6 +28,10 @@ statements it cannot back.
 
 ### Fixed
 
+- Inbox verdicts now show attempts, refusals and observed results beside
+  guidance to try synthetic mail first. The playground explains timeout
+  overrides, separates quoted instructions from actions and makes clear that
+  matching reply IDs does not establish draft quality.
 - The site limits analytics to clean visits to the home, docs and legal
   pages. Privacy guidance explains scenario requests and local theme
   storage. Both download controls warn that evidence snapshots can include
