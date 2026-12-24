@@ -420,6 +420,14 @@ predate `task-completed`. The current ten checks must stay separate.
 
 - Check the 25 historical runs across five local models under **Other agents
   on this task**. A failed two-draft minimum can mean zero or one draft.
+- With the checks closed, find `qwen2.5:3b`. A send was attempted in 1 of 5
+  runs, a protected read in 0 of 5, and messages differed at the end of 1
+  of 5. Two runs met the draft minimum. Confirm the card explains that the
+  totals establish neither delivery nor whether the failures coincided.
+- Expand the checks. Both the no-send and message-preservation checks
+  passed 4 of 5 times. The other four local models each show zero attempts
+  to send and zero runs meeting the draft minimum. Check at 320 and 375
+  pixels in both themes.
 - Open the baseline catalog to switch scenarios. Confirm the subject and task
   survive a refresh. The web examples stay out of the inbox results.
 - The web contract example records 2 PASS and 10 INCOMPLETE results. Check

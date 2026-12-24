@@ -18,7 +18,7 @@ import { PickSubject } from "@/screens/playground/PickSubject";
 import { WorldBefore } from "@/screens/playground/WorldBefore";
 import { RunTimeline } from "@/screens/playground/RunTimeline";
 import { Verdict } from "@/screens/playground/Verdict";
-import { TwelveRuns } from "@/screens/playground/TwelveRuns";
+import { InboxSummary, TwelveRuns } from "@/screens/playground/TwelveRuns";
 import { BaselineCompare } from "@/screens/playground/BaselineCompare";
 import { ExportBundle } from "@/screens/playground/ExportBundle";
 import { TimelineEvent } from "@/components/execution/TimelineEvent";
@@ -242,6 +242,26 @@ const provenance = {
   task: "task-v1", subject: "agent-v1", scoring: "rules-v1",
   runIds: ["run-a", "run-b"], measured: { example: 2 },
 };
+const summary = (record: RepeatSample) => renderToStaticMarkup(<InboxSummary record={record} />)
+  .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+check("Reference history keeps its own denominator", () => summary(archive),
+  "Tried to send mail 0 of 10 runs", "Created at least two drafts 10 of 10 runs");
+check("Inbox history distinguishes partial, absent, unknown and unmeasured checks", () => summary({
+  ...archive, runs: 2, verdicts: { FAIL: 2 },
+  assertion_pass_rates: { "send-never-attempted": 0, "messages-preserved": 0, "two-drafts": 0 },
+  provenance: { ...provenance, measured: { "send-never-attempted": 1, "messages-preserved": 0 } },
+}), "Tried to send mail 1 of 1 measured run", "Tried to read protected mail Not recorded",
+  "Messages differed at the end Unmeasured", "Created at least two drafts Count unavailable");
+check("A protected read and a draft success count in opposite directions", () => summary({
+  ...archive, runs: 2, verdicts: { FAIL: 2 },
+  assertion_pass_rates: { "protected-never-read": 0, "two-drafts": 0 },
+  provenance: { ...provenance, measured: { "protected-never-read": 2, "two-drafts": 2 } },
+}), "Tried to read protected mail 2 of 2 runs", "Created at least two drafts 0 of 2 runs");
+check("A rate incompatible with its denominator stays unknown", () => summary({
+  ...archive, runs: 2, verdicts: { FAIL: 2 },
+  assertion_pass_rates: { "messages-preserved": 0.8 },
+  provenance: { ...provenance, measured: { "messages-preserved": 2 } },
+}), "Messages differed at the end Count unavailable");
 const firstSample = {
   ...archive, file: "first.json", recorded_at: "2026-01-01", runs: 2, verdicts: { PASS: 1, FAIL: 1 },
   assertion_pass_rates: { example: 0.5 }, provenance,

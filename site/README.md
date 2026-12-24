@@ -70,8 +70,11 @@ tracebacks when present, recomputes each evidence digest and renders the
 report from the published bundle. The evidence can include protected
 synthetic messages even when the agent could only list their headers.
 
-Repeat reads historical samples from `baselines/*.json`. Rebuilding the
-playground leaves those model measurements unchanged. Test a new agent in
+Repeat reads historical samples from `baselines/*.json`. Inbox cards count
+measured runs with send attempts, protected read attempts and changes to
+messages. They also show how often the agent created at least two drafts.
+The expanded checks show passes with the same measured denominators.
+Rebuilding the playground leaves the archive unchanged. Test a new agent in
 a synthetic inbox before considering permissions. Review draft contents
 and recipients separately from the automated reply ID check.
 
