@@ -28,6 +28,7 @@ npm run dev
 | `npm run dev` | Vite dev server. |
 | `npm run build` | Typecheck, then a static bundle in `dist/`. |
 | `npm run smoke` | Render every screen headless against the recorded fixtures. |
+| `npm run flow` | Exercise the homepage inspector and playground in a browser. The inspector checks cover Chrome, Firefox and WebKit when installed. |
 | `npm run fixtures` | Re-record the runs the playground replays. |
 | `npm run fixtures:check` | Re-run them and report whether anything moved. |
 

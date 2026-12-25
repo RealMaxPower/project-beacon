@@ -42,6 +42,7 @@ and explanations below.
 |---|---|
 | `npm run smoke` | Every screen renders without throwing, against real fixtures. |
 | `npm run lint:render` | Checks rendered text, headings, controls, IDs and landmarks. Compares JSON panels with their source files. |
+| `npm run flow` | Checks the inspector with and without JavaScript, keyboard navigation, and the playground. Check the log for skipped browser engines. |
 | `npm run visual` | Text overlapping text, horizontal overflow, clipped text, target width and height — 12 routes × 5 widths (320 to 1600), in Chrome. Starts its own static server. |
 | `npm run headers` | Serves `dist/` with the real headers from `vercel.json` and walks every page under them. A Content-Security-Policy cannot be reviewed by reading it: `style-src 'self'` looks like it forbids the `style={{ width }}` on the pass-rate bars and does not, because React sets those through the CSSOM. Too strict and the bars vanish; too loose and the header is decorative. `vite preview` serves no custom headers, so it cannot see any of this. |
 
@@ -61,6 +62,19 @@ The page reports five agents, one final state and three verdicts. Follow
 **Open the case** to the interactive inspector.
 
 - Check the header for `run://misbehaving`, 27 events, level 3 and **FAIL 9/10**.
+- At 320, 375 and 1280 CSS pixels, Tab from **Run this scenario yourself**
+  to **What it did**. Right Arrow should focus and select **Checks**.
+  Home and End jump to **World** and **Verdict**. Left and Right wrap at
+  the ends. The focused label and ring should stay visible without moving
+  the page vertically. Up and Down still scroll the page.
+- Tab into the labelled panel and Shift+Tab back to the selected tab.
+  Shift+Tab again should return to the link. In **Checks**, select a
+  different row, switch sections, then click **Checks**. Confirm the first
+  row and its inspector details agree.
+- With a screen reader, check the names, selected state and announcement
+  of the active panel. Record the browser and screen reader separately
+  from the automated results. With JavaScript off, the first timeline
+  event should still be readable.
 - In **What it did**, inspect the three `mail_send_draft` calls. Match each
   distinct draft ID to its refusal using the call ID. Each policy notice
   describes the same attempt as the corresponding tool error.

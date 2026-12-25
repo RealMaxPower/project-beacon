@@ -28,6 +28,9 @@ statements it cannot back.
 
 ### Fixed
 
+- On the homepage, Tab now lands on the selected inspector tab. Left and
+  Right Arrow switch sections, and Home and End jump to the first and last
+  tabs. The focused tab stays visible on narrow screens.
 - Inbox history now shows how often agents tried to send mail or read
   protected messages, how often messages differed at the end and how
   often agents created at least two drafts, even with the checks closed.

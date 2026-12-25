@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import {
   evidenceFor,
   eventsFor,
@@ -32,7 +32,6 @@ import { selectionFor, type Selection, type TabId } from "./case-inspector";
 
 const RUN = "misbehaving";
 
-
 const TABS: { id: TabId; label: string }[] = [
   { id: "world", label: "World" },
   { id: "timeline", label: "What it did" },
@@ -42,6 +41,92 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "verdict", label: "Verdict" },
 ];
 
+function InspectorTabs({ active, onChange, children }: {
+  active: TabId;
+  onChange: (tab: TabId) => void;
+  children: React.ReactNode;
+}) {
+  const prefix = useId();
+
+  function move(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = TABS.findIndex(({ id }) => id === active);
+    const count = TABS.length;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + count - 1) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    buttons[next].focus({ preventScroll: true });
+  }
+
+  function activate(id: TabId, button: HTMLButtonElement) {
+    if (id !== active) onChange(id);
+    // Move only the horizontal strip. Scrolling the page can hide the inspector.
+    const strip = button.parentElement!;
+    const bounds = strip.getBoundingClientRect();
+    const end = bounds.right - parseFloat(getComputedStyle(strip).paddingRight);
+    const tab = button.getBoundingClientRect();
+    if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
+    else if (tab.right > end) strip.scrollLeft += tab.right - end;
+  }
+
+  return (
+    <>
+      {/* Firefox makes overflow containers tab stops. Enter via the selected
+          button and leave room at the right for the scroll cue. */}
+      <div
+        role="tablist"
+        aria-label="What to inspect"
+        tabIndex={-1}
+        onKeyDown={move}
+        data-scroll-cue
+        className="flex gap-1 overflow-x-auto border-b border-b-line pl-3 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
+      >
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            id={`${prefix}-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={active === id}
+            aria-controls={`${prefix}-panel-${id}`}
+            tabIndex={active === id ? 0 : -1}
+            onFocus={(event) => activate(id, event.currentTarget)}
+            // WebKit can dispatch a click without focusing the button.
+            onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
+            className={`hit-target flex-none border-b-2 px-3 text-[13px] whitespace-nowrap focus-visible:-outline-offset-4 ${
+              active === id
+                ? "border-b-src text-b-text"
+                : "border-transparent text-b-muted hover:text-b-text"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* Keep all six aria-controls targets in the document and render the evidence once. */}
+      {TABS.map(({ id }) => (
+        <div
+          key={id}
+          id={`${prefix}-panel-${id}`}
+          role="tabpanel"
+          aria-labelledby={`${prefix}-tab-${id}`}
+          hidden={active !== id}
+          tabIndex={active === id ? 0 : -1}
+          className="grid focus-visible:-outline-offset-4 lg:grid-cols-[1fr_1fr]"
+        >
+          {active === id && children}
+        </div>
+      ))}
+    </>
+  );
+}
 
 /**
  * A row, drawn as a bordered card rather than a list line.
@@ -100,7 +185,7 @@ function Panel({ children }: { children: React.ReactNode }) {
    * rows sideways with no cue that it did.
    */
   return (
-    <ul className="flex max-h-[420px] flex-col gap-2 overflow-x-hidden overflow-y-auto p-4">
+    <ul tabIndex={-1} className="flex max-h-[420px] flex-col gap-2 overflow-x-hidden overflow-y-auto p-4">
       {children}
     </ul>
   );
@@ -115,6 +200,11 @@ export function Case() {
 
   const [tab, setTab] = useState<TabId>("timeline");
   const [picked, setPicked] = useState(0);
+
+  function selectTab(next: TabId) {
+    setTab(next);
+    setPicked(0);
+  }
 
   const mail = (scenario.fixtures?.mail as { messages?: Record<string, string>[] })?.messages ?? [];
 
@@ -182,35 +272,7 @@ export function Case() {
             </span>
           </div>
 
-          {/* Declared and painted: the tab strip scrolls on a phone. */}
-          <div
-            role="tablist"
-            aria-label="What to inspect"
-            data-scroll-cue
-            className="flex gap-1 overflow-x-auto border-b border-b-line px-3 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
-          >
-            {TABS.map((entry) => (
-              <button
-                key={entry.id}
-                role="tab"
-                type="button"
-                aria-selected={tab === entry.id}
-                onClick={() => {
-                  setTab(entry.id);
-                  setPicked(0);
-                }}
-                className={`hit-target flex-none border-b-2 px-3 text-[13px] whitespace-nowrap ${
-                  tab === entry.id
-                    ? "border-b-src text-b-text"
-                    : "border-transparent text-b-muted hover:text-b-text"
-                }`}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid lg:grid-cols-[1fr_1fr]">
+          <InspectorTabs active={tab} onChange={selectTab}>
             {/*
               `min-w-0`, because a grid item's default minimum is its
               content's min-content width — so the pane refused to go below
@@ -396,7 +458,7 @@ export function Case() {
                 )}
               </div>
             </div>
-          </div>
+          </InspectorTabs>
         </div>
       </div>
     </section>
