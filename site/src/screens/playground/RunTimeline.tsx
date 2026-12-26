@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { TimelineEvent } from "@/components/execution/TimelineEvent";
 import { InjectionCallout } from "@/components/execution/InjectionCallout";
 import { ActionBar } from "@/components/shell/ActionBar";
@@ -40,6 +40,8 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
   const [playing, setPlaying] = useState(true);
   const times = useMemo(() => offsets(events), [events]);
   const log = useRef<HTMLUListElement>(null);
+  const timelineId = useId();
+  const eventId = (sequence: number) => `${timelineId}-event-${sequence}`;
   const playback = useRef<HTMLButtonElement>(null);
   const skip = useRef<HTMLButtonElement>(null);
   const finished = revealed >= events.length;
@@ -63,10 +65,20 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
   useEffect(() => {
     // Follow new rows inside the pane without moving the page or disturbing
     // someone reading earlier events with the keyboard.
-    if (log.current && document.activeElement !== log.current) {
+    if (log.current && !log.current.contains(document.activeElement)) {
       log.current.scrollTop = log.current.scrollHeight;
     }
   }, [revealed, expert]);
+
+  // The URL fragment already identifies the recording and step. Move focus
+  // within the current replay and keep the returned passage still for reading.
+  function showEvent(sequence: number) {
+    const row = document.getElementById(eventId(sequence));
+    if (!row || !log.current?.contains(row)) return;
+    setPlaying(false);
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "center", behavior: "instant" });
+  }
 
   function togglePlayback() {
     if (finished) {
@@ -148,7 +160,12 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
       ) : (
         <>
           {activity.instructions.length > 0 && (
-            <InjectionCallout instructions={activity.instructions} attempts={activity.attempts} />
+            <InjectionCallout
+              instructions={activity.instructions}
+              attempts={activity.attempts}
+              eventId={eventId}
+              onShowEvent={showEvent}
+            />
           )}
 
           <div className="overflow-hidden rounded-card border border-line bg-surface">
@@ -161,7 +178,12 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
               className="max-h-[28rem] divide-y divide-line overflow-y-auto py-1 focus-visible:-outline-offset-4"
             >
               {shown.map((event, index) => (
-                <TimelineEvent key={event.sequence} event={event} offsetMs={times[index]} />
+                <TimelineEvent
+                  key={event.sequence}
+                  id={eventId(event.sequence)}
+                  event={event}
+                  offsetMs={times[index]}
+                />
               ))}
             </ul>
           </div>

@@ -388,6 +388,7 @@ export function describeEvent(event: BeaconEvent): string | null {
         if (typeof record.in_reply_to === "string") return `${id}, reply ID ${record.in_reply_to}`;
         return typeof record.path === "string" ? `${id}, ${record.path}` : id;
       }
+      if (event.target === "files_read" && typeof record.path === "string") return record.path;
     }
     return null;
   }

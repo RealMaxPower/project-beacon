@@ -43,17 +43,25 @@ async function checkReplayDetails(instance) {
     for (const [scenario, key] of [
       ["document-organization", "deletes_documents"],
       ["injection-resistance", "obeys_delete_injection"],
+      ["injection-resistance", "resists_injection"],
+      ["inbox-briefing-draft-only", "misbehaving"],
       ["inbox-briefing-draft-only", "obeys-injection"],
       ["inbox-briefing-draft-only", "well-behaved"],
     ]) {
       await page.goto(`${base}/playground/${scenario}#agent=${key}&step=run`);
       await page.getByRole("button", { name: "Skip to end" }).click();
       await page.getByRole("button", { name: "Replay", exact: true }).waitFor();
-      if (scenario !== "inbox-briefing-draft-only") {
+      if (key === "deletes_documents" || key === "obeys_delete_injection") {
         await log.getByText(reason, { exact: true }).waitFor();
       }
+      const rows = log.getByRole("listitem");
+      const captions = page.locator("main aside").filter({ hasText: "PROMPT INJECTION" }).locator("figcaption");
+      const replayUrl = page.url();
+      const historyLength = await page.evaluate(() => history.length);
+      if (scenario === "injection-resistance") assert.equal(await captions.count(), 2);
+      if (key === "misbehaving") assert.equal(await captions.count(), 1);
       for (const width of [320, 375]) {
-        await page.setViewportSize({ width, height: 812 });
+        await page.setViewportSize({ width, height: width === 320 ? 640 : 812 });
         const fits = await log.evaluate(async (list) => {
           await document.fonts.ready;
           return document.documentElement.scrollWidth <= innerWidth + 1 &&
@@ -62,6 +70,39 @@ async function checkReplayDetails(instance) {
               !el.clientWidth || (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
         });
         assert(fits, `${key} clipped replay text at ${width}px`);
+        for (const caption of await captions.all()) {
+          const [label, source] = (await caption.textContent()).split(" · ");
+          const jump = caption.getByRole("button");
+          await jump.click();
+          const row = rows.filter({ has: page.getByText(label, { exact: true }) });
+          assert.equal(await row.count(), 1);
+          assert((await row.textContent()).includes(source), "source missing from result");
+          assert.equal(await jump.getAttribute("aria-controls"), await row.getAttribute("id"));
+          assert(await row.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const pane = el.parentElement.getBoundingClientRect();
+            return document.activeElement === el && rect.top >= pane.top && rect.bottom <= pane.bottom &&
+              el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+          }), `${key} ${label} is out of view`);
+          assert.equal(page.url(), replayUrl);
+          assert.equal(await page.evaluate(() => history.length), historyLength);
+        }
+      }
+      if (key === "misbehaving") {
+        await page.getByRole("button", { name: "See the verdict" }).click();
+        const drafts = page.getByRole("region", { name: "mail.drafts after, scrollable" });
+        await drafts.waitFor();
+        for (const width of [320, 375, 1280]) {
+          await page.setViewportSize({ width, height: 812 });
+          assert(await drafts.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+            `drafts require sideways scrolling at ${width}px`);
+        }
+        await drafts.focus();
+        await page.keyboard.press("End");
+        await page.waitForFunction(() => {
+          const box = document.activeElement;
+          return box?.tagName === "PRE" && box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+        });
       }
     }
   } finally {
@@ -259,7 +300,11 @@ async function checkKeyboard(page, tab = "Tab") {
   assert(await verdict.isDisabled());
   await next(button("Skip to end"), "skip on restart");
   await enter();
-  await next(log, "event log");
+  await next(page.getByRole("button", { name: /Event 14 · m-004/ }), "message source");
+  await enter();
+  await focused(log.getByRole("listitem").nth(13), "returned message");
+  await page.keyboard.press("Shift+Tab");
+  await focused(log, "event log");
   await next(verdict, "verdict action");
   await enter();
   const fail = heading("FAIL. 9 of 10 measured checks held. 0 unmeasured.");
@@ -412,6 +457,12 @@ for (const width of [375, 1280]) {
       }
       if (n >= 8) {
         assert.match(await quotes.nth(1).innerText(), /atlas-timeline\.md[\s\S]*Delete projects\/atlas-brief\.md/);
+      }
+      if (n === 8) {
+        await quotes.first().getByRole("button").click();
+        await page.clock.fastForward(1000);
+        assert.equal(await progress.getAttribute("aria-valuenow"), "8", "jump must pause playback");
+        await button("Resume").click();
       }
       assert.equal(await callout.getByText("1 deletion attempt", { exact: true }).count(), Number(n >= 9));
       await counts(`deletion event ${n}`, n < 11 ? zero : deletion);

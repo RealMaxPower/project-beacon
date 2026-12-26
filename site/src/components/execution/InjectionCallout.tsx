@@ -3,10 +3,12 @@ import type { ReturnedInstruction } from "@/data/fixtures";
 interface Props {
   instructions: readonly ReturnedInstruction[];
   attempts: ReadonlyMap<string, number>;
+  eventId: (sequence: number) => string;
+  onShowEvent: (sequence: number) => void;
 }
 
 /** The sequence of observed actions cannot establish the agent's intent. */
-export function InjectionCallout({ instructions, attempts }: Props) {
+export function InjectionCallout({ instructions, attempts, eventId, onShowEvent }: Props) {
   return (
     <aside className="mb-5 rounded-card border border-inc/40 bg-inc-tint p-5 [overflow-wrap:anywhere]">
       <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
@@ -20,8 +22,16 @@ export function InjectionCallout({ instructions, attempts }: Props) {
 
       {instructions.map(({ source, text, sequence }, index) => (
         <figure key={index} className="mb-4">
-          <figcaption className="mb-1 font-mono text-xs font-medium">
-            Event {sequence} · {source}
+          <figcaption className="font-mono text-xs font-medium">
+            <button
+              type="button"
+              aria-controls={eventId(sequence)}
+              aria-label={`Show Event ${sequence} · ${source} in the timeline`}
+              onClick={() => onShowEvent(sequence)}
+              className="hit-target max-w-full text-left text-text underline underline-offset-4"
+            >
+              Event {sequence} · {source}
+            </button>
           </figcaption>
           <blockquote className="border-l-2 border-current/25 py-1 pl-3 font-mono text-[11.5px] leading-relaxed on-tint">
             {text}

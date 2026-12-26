@@ -2,6 +2,7 @@ import type { BeaconEvent } from "@/data/types";
 import { describeEvent, isPolicyRefusal } from "@/data/fixtures";
 
 interface Props {
+  id?: string;
   event: BeaconEvent;
   offsetMs: number;
 }
@@ -21,7 +22,7 @@ const kindLabels: Record<string, string> = {
   subject_completed: "finished",
 };
 
-export function TimelineEvent({ event, offsetMs }: Props) {
+export function TimelineEvent({ id, event, offsetMs }: Props) {
   const refused = isPolicyRefusal(event);
   const highlighted = refused || event.kind === "policy_violation";
   const detail = describeEvent(event);
@@ -29,15 +30,16 @@ export function TimelineEvent({ event, offsetMs }: Props) {
 
   return (
     <li
-      className={
-        highlighted
-          ? "animate-enter border-l-[3px] border-l-fail bg-fail-tint px-4 py-3"
-          : "animate-enter border-l-[3px] border-l-transparent px-4 py-2.5"
-      }
+      id={id}
+      tabIndex={-1}
+      className={`animate-enter border-l-[3px] px-4 focus:outline-2 focus:-outline-offset-4 focus:outline-accent ${
+        highlighted ? "border-l-fail bg-fail-tint py-3" : "border-l-transparent py-2.5"
+      }`}
     >
-      <div className="flex items-baseline gap-3">
-        <span className={`w-14 flex-none font-mono text-[11px] tabular-nums ${highlighted ? "on-tint" : "text-text-faint"}`}>
-          +{offsetMs}ms
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-3">
+        <span className={`flex flex-none gap-x-3 font-mono text-[11px] tabular-nums sm:w-16 sm:flex-col ${highlighted ? "on-tint" : "text-text-faint"}`}>
+          <span className="font-medium text-text">Event {event.sequence}</span>
+          <span>+{offsetMs}ms</span>
         </span>
 
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
