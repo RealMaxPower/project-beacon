@@ -19,6 +19,7 @@
 
 import assert from "node:assert/strict";
 import { chromium, firefox, webkit } from "playwright";
+import { checkRefusalContrast } from "./contrast.mjs";
 import { checkInspector } from "./inspector.mjs";
 import { startStaticServer } from "./serve.mjs";
 
@@ -31,15 +32,22 @@ const report = (what, detail) => {
   failures += 1;
 };
 
-async function inspector(instance) {
+async function checkInteractions(instance) {
+  const engine = instance.browserType().name();
   try {
     await checkInspector(instance, base);
   } catch (error) {
-    report(`${instance.browserType().name()} inspector`, error.message.split("\n")[0]);
+    report(`${engine} inspector`, error.message.split("\n")[0]);
+  }
+  try {
+    await checkRefusalContrast(instance, base);
+    console.log(`  ok   ${engine} refusal contrast on replay and verdict in both themes`);
+  } catch (error) {
+    report(`${engine} refusal contrast`, error.message.split("\n")[0]);
   }
 }
 
-await inspector(browser);
+await checkInteractions(browser);
 
 // Repeat must keep the task and agent on a cold link, on refresh and after a
 // catalog jump. A shared command adapter is never a match for a demo agent.
@@ -592,8 +600,8 @@ for (const { scenario, agent, expect } of CASES) {
   }
 }
 
-// Check the inspector in each available engine, then check that the main
-// routes paint in both themes without script errors or horizontal overflow.
+// Check the inspector and refusal contrast in each available engine, then
+// check the main routes for script errors and overflow in both themes.
 for (const [name, engine] of [["firefox", firefox], ["webkit", webkit]]) {
   let instance;
   try {
@@ -602,7 +610,7 @@ for (const [name, engine] of [["firefox", firefox], ["webkit", webkit]]) {
     console.log(`  ..   ${name} is not installed; skipping (npx playwright install ${name})`);
     continue;
   }
-  await inspector(instance);
+  await checkInteractions(instance);
   for (const scheme of ["dark", "light"]) {
     const context = await instance.newContext({
       viewport: { width: 1280, height: 900 },

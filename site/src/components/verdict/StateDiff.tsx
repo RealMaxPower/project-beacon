@@ -27,6 +27,10 @@ interface Row {
   note?: string;
 }
 
+function sideLabelClass(tone: Tone) {
+  return `mb-1 font-mono text-[10px] uppercase tracking-[0.09em] ${tone === "fail" ? "on-tint" : "text-text-faint"}`;
+}
+
 /** How many lines of a value are shown before it is cut. */
 const MAX_LINES = 18;
 
@@ -128,7 +132,7 @@ export function StateDiff({ evidence, events }: Props) {
               <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
                 <span className="font-mono text-xs font-medium">{row.path}</span>
                 {row.note && (
-                  <span className="rounded-[3px] bg-fail px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.06em] text-white">
+                  <span className="rounded-[3px] bg-fail px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.06em] text-bg">
                     {row.note}
                   </span>
                 )}
@@ -144,7 +148,7 @@ export function StateDiff({ evidence, events }: Props) {
                   value that failed to load rather than as nothing. */}
               <div className="grid items-start gap-2 sm:grid-cols-2">
                 <div className="min-w-0">
-                  <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.09em] text-text-faint">
+                  <p className={sideLabelClass(row.tone)}>
                     Before
                   </p>
                   {/*
@@ -164,7 +168,7 @@ export function StateDiff({ evidence, events }: Props) {
                   </pre>
                 </div>
                 <div className="min-w-0">
-                  <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.09em] text-text-faint">
+                  <p className={sideLabelClass(row.tone)}>
                     After
                   </p>
                   <pre
