@@ -40,13 +40,7 @@ export function TimelineEvent({ event, offsetMs }: Props) {
           +{offsetMs}ms
         </span>
 
-        {/*
-         * `min-w-0` is load-bearing. A flex child defaults to `min-width:auto`,
-         * which refuses to shrink below its content — so the truncated detail
-         * line below pushes the row wider instead of truncating, and a long
-         * tool argument runs out of the panel.
-         */}
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="flex flex-wrap items-center gap-2">
             <span
               className={`font-mono text-[13px] ${highlighted ? "font-medium text-fail" : isResult ? "text-text-muted" : "text-text"}`}
@@ -63,10 +57,7 @@ export function TimelineEvent({ event, offsetMs }: Props) {
           </span>
 
           {detail && (
-            <span
-              className={`mt-1 block truncate font-mono text-[11px] ${highlighted ? "on-tint" : "text-text-faint"}`}
-              title={detail}
-            >
+            <span className={`mt-1 block font-mono text-[11px] ${highlighted ? "on-tint" : "text-text-faint"}`}>
               {detail}
             </span>
           )}

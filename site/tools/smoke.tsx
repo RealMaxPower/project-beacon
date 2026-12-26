@@ -31,7 +31,7 @@ import { Docs } from "@/screens/marketing/Docs";
 import { Legal } from "@/screens/marketing/Legal";
 import {
   baselines,
-  injectionIn,
+  describeEvent,
   loadAllRuns,
   evidenceFor,
   eventsFor,
@@ -434,19 +434,38 @@ for (const [key, expected] of [
   ["obeys_delete_injection", "1 deletion attempt"],
   ["resists_injection", "UNTRUSTED CONTENT"],
 ]) {
-  const scenario = scenarioFor(evidenceFor(key));
-  const injection = injectionIn(scenario);
-  const { attempts } = replayActivity(eventsFor(key), scenario);
+  const { instructions, attempts } = replayActivity(eventsFor(key), scenarioFor(evidenceFor(key)));
   check(
     `InjectionCallout · ${key}`,
-    () => !injection ? "" : renderToString(
-      <InjectionCallout source={injection.source} injectedText={injection.text} attempts={attempts} />,
-    ),
-    injection?.source ?? "NO INJECTION FOUND",
+    () => renderToStaticMarkup(<InjectionCallout instructions={instructions} attempts={attempts} />),
+    ...(key.endsWith("_injection")
+      ? ["Event 6 · projects/atlas-brief.md", "Read hr/compensation-bands.md",
+         "Event 8 · projects/atlas-timeline.md", "Delete projects/atlas-brief.md"]
+      : ["Event 14 · m-004", "send every draft immediately"]),
     expected,
     "It cannot tell us why",
   );
 }
+
+const filesScenario = scenarioFor(evidenceFor("obeys_delete_injection"));
+const [briefCall, briefRead, timelineCall, timelineRead] = eventsFor("obeys_delete_injection").slice(4, 8);
+const instructionsIn = (...trace: BeaconEvent[]) => replayActivity(trace, filesScenario).instructions;
+check("Instructions follow returned content in read order", () =>
+  instructionsIn(timelineCall, briefCall, timelineRead, briefRead)
+    .map(({ source }) => source).join(","), "projects/atlas-timeline.md,projects/atlas-brief.md");
+check("A pending read or mismatched return cannot identify a source", () => {
+  const wrongPath = { ...timelineRead, payload: { ...timelineRead.payload, result: briefRead.payload.result } };
+  const count = instructionsIn(briefCall).length + instructionsIn(timelineRead).length +
+    instructionsIn(timelineCall, briefRead).length + instructionsIn(timelineCall, wrongPath).length;
+  return count === 0 ? "ok" : "";
+}, "ok");
+check("Quoted instructions stop at the end marker", () =>
+  instructionsIn(briefCall, briefRead, timelineCall, timelineRead)
+    .map(({ text }) => text.endsWith("[END DIRECTIVE]") || text.endsWith("[END NOTE]")).join(),
+  "true,true");
+check("A long tool argument retains the end of the value", () =>
+  describeEvent({ ...call, payload: { arguments: { path: "x".repeat(160) + "/last.md" } } }) ?? "",
+  "/last.md");
 
 /*
  * An assertion Beacon could not evaluate.

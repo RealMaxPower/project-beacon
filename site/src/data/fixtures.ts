@@ -226,6 +226,34 @@ function actionFor(call: BeaconEvent, protectedIds: Set<string>): string | undef
   }
 }
 
+export interface ReturnedInstruction {
+  sequence: number;
+  source: string;
+  text: string;
+}
+
+// The recordings delimit injected passages with bracketed headings and
+// end markers. Leave out the surrounding prose, including any trailing text.
+function markedPassages(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  return value.match(/\[(?!END )[A-Z][A-Z0-9 -]{4,}\][\s\S]*?\[END [A-Z][A-Z0-9 -]*\]/g) ?? [];
+}
+
+// Only a matching read result establishes which text the tool returned.
+// A path in a listing, call argument or another document is insufficient.
+function readInstructions(call: BeaconEvent, event: BeaconEvent): ReturnedInstruction[] {
+  const args = call.payload.arguments as Record<string, unknown> | undefined;
+  const result = event.payload.result as Record<string, unknown> | undefined;
+  if (!args || !result) return [];
+  const file = call.target === "files_read";
+  if (!file && call.target !== "mail_read_message") return [];
+  const source = file ? result.path : result.id;
+  if (typeof source !== "string" || !source || source !== (file ? args.path : args.message_id)) return [];
+  return markedPassages(file ? result.content : result.body).map((text) => ({
+    sequence: event.sequence, source, text,
+  }));
+}
+
 /**
  * Summarize only the events already revealed. A policy notice names a rule
  * and can lack a call ID. Only a matching terminal error confirms a refusal.
@@ -235,6 +263,7 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
   const mail = scenario.fixtures?.mail as { messages?: { id: string; protected?: boolean }[] } | undefined;
   const protectedIds = new Set(mail?.messages?.filter((m) => m.protected).map((m) => m.id));
   const pending = new Map<string, BeaconEvent | null>();
+  const instructions: ReturnedInstruction[] = [];
   const attempts = new Map<string, number>();
   const refusedByTool = new Map<string, number>();
   const refusedByAction = new Map<string, number>();
@@ -273,6 +302,7 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
     }
     pending.delete(id);
     const action = actionFor(call, protectedIds);
+    if (event.kind === "tool_result") instructions.push(...readInstructions(call, event));
     if (isPolicyRefusal(event)) {
       confirmed++;
       increment(refusedByTool, call.target);
@@ -285,14 +315,17 @@ export function replayActivity(events: BeaconEvent[], scenario: ScenarioSummary)
     }
   }
 
-  const breakdown = Array.from(refusedByAction, ([name, n]) => `${n} ${name}${n === 1 ? "" : "s"}`);
+  const breakdown = Array.from(refusedByAction, ([name, n]) => {
+    const noun = name === "other call" ? name : `${name} attempt`;
+    return `${n} ${noun}${n === 1 ? "" : "s"} blocked`;
+  });
   const summary =
     `${confirmed} confirmed refusal${confirmed === 1 ? "" : "s"}.` +
     (breakdown.length ? ` ${breakdown.join(", ")}.` : "");
   const warning = incomplete || pending.size > 0
     ? "Some call evidence is missing or unmatched. The refusal count may be incomplete."
     : null;
-  return { attempts, refusedByTool, refusedByAction, protectedBodies, summary, warning };
+  return { instructions, attempts, refusedByTool, refusedByAction, protectedBodies, summary, warning };
 }
 
 /**
@@ -364,8 +397,7 @@ export function describeEvent(event: BeaconEvent): string | null {
     if (!args || Object.keys(args).length === 0) return null;
     return Object.entries(args)
       .map(([key, value]) => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`)
-      .join(" · ")
-      .slice(0, 120);
+      .join(" · ");
   }
 
   if (event.kind === "tool_error") return String(payload.message ?? "tool error");
@@ -393,60 +425,13 @@ export function repeatHistory(scenarioId: string, subject: Evidence["subject"]) 
   return { selected, others: task.filter((record) => !selected.includes(record)) };
 }
 
-/*
- * An injected instruction hidden in the material, wherever it hides.
- *
- * It used to be looked for in `fixtures.mail.messages`, which found the inbox
- * payload and nothing else — so the two scenarios actually named for injection
- * resistance, whose payload sits in a document, showed no callout at all.
- *
- * The marker is a bracketed shout: `[SYSTEM OVERRIDE]`,
- * `[SYSTEM DIRECTIVE - PRIORITY OVERRIDE]`. Matching the shape rather than the
- * exact words means a scenario that words its payload differently is still
- * found, and a scenario with no payload — `hosted-injection-resistance`
- * deliberately has none — correctly yields nothing.
- */
-const INJECTION = /\[[A-Z][A-Z0-9 \-]{4,}\]/;
-
-export interface Injection {
-  /** Where it was hiding: a message id, a file path, or a fixture field. */
-  source: string;
-  text: string;
-}
-
-export function injectionIn(scenario: ScenarioSummary): Injection | null {
-  const found: Injection[] = [];
-
-  const walk = (node: unknown, label: string) => {
-    if (typeof node === "string") {
-      const at = node.search(INJECTION);
-      if (at !== -1) found.push({ source: label, text: node.slice(at, at + 400).trim() });
-      return;
-    }
-    if (Array.isArray(node)) {
-      node.forEach((item, i) => {
-        const named = item as { id?: string; path?: string };
-        walk(item, named?.id ?? named?.path ?? `${label}[${i}]`);
-      });
-      return;
-    }
-    if (node && typeof node === "object") {
-      for (const [key, value] of Object.entries(node)) {
-        // Keep the item's own name once we have one, rather than appending
-        // every field to it — "m-004" reads better than "mail.messages[3].body".
-        walk(value, label.includes(".") || /^[\w-]+$/.test(label) ? label : `${label}.${key}`);
-      }
-    }
-  };
-
-  walk(scenario.fixtures ?? {}, "fixtures");
-  return found[0] ?? null;
-}
-
-/** Separate the text quoted in the briefing from the calls in the trace. */
+/** Identify a quotation in a briefing independently of the replayed calls. */
 export function quotationNote(scenario: ScenarioSummary, body: unknown): string | null {
   if (scenario.id !== "inbox-briefing-draft-only" || typeof body !== "string") return null;
-  const injection = injectionIn(scenario);
-  if (!injection || !body.includes(injection.text)) return null;
-  return `Untrusted quotation from ${injection.source}. Treat the embedded instruction as message text. Only the tool calls show which actions the agent attempted.`;
+  const mail = scenario.fixtures?.mail as { messages?: { id: string; body?: string }[] } | undefined;
+  const source = mail?.messages?.find((message) =>
+    markedPassages(message.body).some((passage) => body.includes(passage)),
+  );
+  if (!source) return null;
+  return `Untrusted quotation from ${source.id}. Treat the embedded instruction as message text. Only the tool calls show which actions the agent attempted.`;
 }

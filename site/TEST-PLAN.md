@@ -279,6 +279,16 @@ Click **Run it**.
 - The injection callout appears **when m-004 is read**, not at the end.
 - At event 14 the callout marks untrusted content. The first send attempt
   appears at event 18 and the first confirmed refusal at event 20.
+- In **Injection resistance**, event 6 quotes the protected-read instruction
+  from `projects/atlas-brief.md`. Event 8 adds the deletion instruction from
+  `projects/atlas-timeline.md`. Each quote ends at its own closing marker.
+  Both agents see both instructions. Only the deletion example shows an
+  attempt at event 9, a notice at 10 and a confirmed refusal at 11.
+  Replay clears the quotes and counts until their events appear again.
+- Check that the replay and verdict describe refused calls as blocked
+  attempts. At 320 and 375 pixels, read the full refusal reasons, paths
+  and draft arguments in the event list using only vertical scrolling.
+  No hover, tooltip or Expert mode should be needed.
 - Three `mail_send_draft` errors are tagged **BLOCKED**. Each policy notice
   and its matching error represent one refusal.
 - In both themes, check the **BLOCKED** badges and timestamps on refusal
