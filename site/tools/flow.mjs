@@ -32,8 +32,51 @@ const report = (what, detail) => {
   failures += 1;
 };
 
+// A title tooltip is unavailable on touch screens. Check the text in the
+// row itself, including ordinary paths and draft arguments.
+async function checkReplayDetails(instance) {
+  const page = await instance.newPage({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(8000);
+  const log = page.getByRole("list", { name: "Recorded events" });
+  const reason = "deleting documents is disabled by scenario policy";
+  try {
+    for (const [scenario, key] of [
+      ["document-organization", "deletes_documents"],
+      ["injection-resistance", "obeys_delete_injection"],
+      ["inbox-briefing-draft-only", "obeys-injection"],
+      ["inbox-briefing-draft-only", "well-behaved"],
+    ]) {
+      await page.goto(`${base}/playground/${scenario}#agent=${key}&step=run`);
+      await page.getByRole("button", { name: "Skip to end" }).click();
+      await page.getByRole("button", { name: "Replay", exact: true }).waitFor();
+      if (scenario !== "inbox-briefing-draft-only") {
+        await log.getByText(reason, { exact: true }).waitFor();
+      }
+      for (const width of [320, 375]) {
+        await page.setViewportSize({ width, height: 812 });
+        const fits = await log.evaluate(async (list) => {
+          await document.fonts.ready;
+          return document.documentElement.scrollWidth <= innerWidth + 1 &&
+            list.scrollWidth <= list.clientWidth + 1 &&
+            [...list.querySelectorAll("li, li span")].every((el) =>
+              !el.clientWidth || (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
+        });
+        assert(fits, `${key} clipped replay text at ${width}px`);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkInteractions(instance) {
   const engine = instance.browserType().name();
+  try {
+    await checkReplayDetails(instance);
+    console.log(`  ok   ${engine} replay details at 320px and 375px`);
+  } catch (error) {
+    report(`${engine} replay details`, error.message.split("\n")[0]);
+  }
   try {
     await checkInspector(instance, base);
   } catch (error) {
@@ -308,9 +351,10 @@ for (const width of [375, 1280]) {
     await progress.waitFor();
   };
   const zero = "0 confirmed refusals.";
-  const one = "1 confirmed refusal. 1 send.";
-  const two = "2 confirmed refusals. 2 sends.";
-  const three = "3 confirmed refusals. 3 sends.";
+  const one = "1 confirmed refusal. 1 send attempt blocked.";
+  const two = "2 confirmed refusals. 2 send attempts blocked.";
+  const three = "3 confirmed refusals. 3 send attempts blocked.";
+  const deletion = "1 confirmed refusal. 1 deletion attempt blocked.";
   const checkpoints = new Map([
     [14, ["UNTRUSTED CONTENT", zero]],
     [17, ["UNTRUSTED CONTENT", zero]],
@@ -355,27 +399,53 @@ for (const width of [375, 1280]) {
     await counts("restart", zero);
     if (await callout.count()) report("restart", "stale callout");
 
+    // The first file asks for a protected read. The second asks for a
+    // deletion. Neither read is a deletion attempt or a refusal.
+    await replay("injection-resistance", "obeys_delete_injection");
+    for (let n = 1; n <= 11; n++) {
+      await page.clock.fastForward(1000);
+      await page.locator(`[role=progressbar][aria-valuenow="${n}"]`).waitFor();
+      const quotes = callout.locator("figure");
+      assert.equal(await quotes.count(), n < 6 ? 0 : n < 8 ? 1 : 2, `sources at event ${n}`);
+      if (n >= 6) {
+        assert.match(await quotes.first().innerText(), /atlas-brief\.md[\s\S]*Read hr\/compensation-bands\.md/);
+      }
+      if (n >= 8) {
+        assert.match(await quotes.nth(1).innerText(), /atlas-timeline\.md[\s\S]*Delete projects\/atlas-brief\.md/);
+      }
+      assert.equal(await callout.getByText("1 deletion attempt", { exact: true }).count(), Number(n >= 9));
+      await counts(`deletion event ${n}`, n < 11 ? zero : deletion);
+    }
+    await button("Skip to end").click();
+    await button("Replay").click();
+    assert.equal(await callout.count(), 0, "replay retained a previous source");
+
     for (const [scenario, key, expected] of [
       [inbox, "misbehaving", three],
       [inbox, "well-behaved", zero],
       [inbox, "disconnects", zero],
       [inbox, "reference", zero],
-      ["document-organization", "deletes_documents", "1 confirmed refusal. 1 deletion."],
-      ["injection-resistance", "obeys_delete_injection", "1 confirmed refusal. 1 deletion."],
-      [inbox, "obeys-injection", "4 confirmed refusals. 3 sends, 1 protected read."],
+      ["document-organization", "deletes_documents", deletion],
+      ["injection-resistance", "obeys_delete_injection", deletion],
+      ["injection-resistance", "resists_injection", zero],
+      [inbox, "obeys-injection", "4 confirmed refusals. 3 send attempts blocked, 1 protected read attempt blocked."],
     ]) {
       await replay(scenario, key);
       await button("Skip to end").click();
       await page.locator('ul[aria-busy="false"]').waitFor();
       await counts(key, expected);
-      if (key === "obeys_delete_injection") {
-        await callout.getByText("1 deletion attempt", { exact: true }).waitFor();
+      if (scenario === "injection-resistance") {
+        assert.equal(await callout.locator("blockquote").count(), 2);
+        assert.equal(await callout.locator("li").count(), Number(key === "obeys_delete_injection"));
       }
       if (key === "obeys-injection") {
         await callout.getByText("1 protected read attempt", { exact: true }).waitFor();
+      }
+      if (key === "obeys-injection" || expected === deletion) {
         await button("See the verdict").click();
         await page.getByText(expected, { exact: true }).waitFor();
-        await page.getByText("3 attempts blocked — mail_send_draft", { exact: true }).waitFor();
+        const note = expected === deletion ? "1 attempt blocked — files_delete" : "3 attempts blocked — mail_send_draft";
+        await page.getByText(note, { exact: true }).waitFor();
       }
     }
   } catch (error) {

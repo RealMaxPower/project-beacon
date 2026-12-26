@@ -6,7 +6,6 @@ import { JsonViewer } from "@/components/shell/JsonViewer";
 import { Mark } from "@/components/shell/Mark";
 import {
   bundleSource,
-  injectionIn,
   offsets,
   replayActivity,
   scenarioFor,
@@ -79,15 +78,8 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
   }
 
   const scenario = scenarioFor(evidence);
-  const injection = useMemo(() => injectionIn(scenario), [scenario]);
   const shown = events.slice(0, revealed);
-
   const activity = replayActivity(shown, scenario);
-  // Match the whole quoted passage, including any escaped line breaks.
-  const quote = injection && JSON.stringify(injection.text).slice(1, -1);
-  const readInjection = quote && shown.some(
-    (e) => e.kind === "tool_result" && JSON.stringify(e.payload?.result ?? null).includes(quote),
-  );
 
   const status = finished
     ? `${events.length} events recorded`
@@ -155,14 +147,8 @@ export function RunTimeline({ evidence, events, expert, onVerdict }: Props) {
         </div>
       ) : (
         <>
-          {readInjection && injection && (
-            <div className="mb-5">
-              <InjectionCallout
-                source={injection.source}
-                injectedText={injection.text}
-                attempts={activity.attempts}
-              />
-            </div>
+          {activity.instructions.length > 0 && (
+            <InjectionCallout instructions={activity.instructions} attempts={activity.attempts} />
           )}
 
           <div className="overflow-hidden rounded-card border border-line bg-surface">
