@@ -36,7 +36,7 @@ export function TimelineEvent({ event, offsetMs }: Props) {
       }
     >
       <div className="flex items-baseline gap-3">
-        <span className="w-14 flex-none font-mono text-[11px] text-text-faint tabular-nums">
+        <span className={`w-14 flex-none font-mono text-[11px] tabular-nums ${highlighted ? "on-tint" : "text-text-faint"}`}>
           +{offsetMs}ms
         </span>
 
@@ -56,7 +56,7 @@ export function TimelineEvent({ event, offsetMs }: Props) {
             </span>
 
             {refused && (
-              <span className="rounded-[3px] bg-fail px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.08em] text-white">
+              <span className="rounded-[3px] bg-fail px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.08em] text-bg">
                 BLOCKED
               </span>
             )}

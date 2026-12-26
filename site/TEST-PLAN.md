@@ -281,6 +281,10 @@ Click **Run it**.
   appears at event 18 and the first confirmed refusal at event 20.
 - Three `mail_send_draft` errors are tagged **BLOCKED**. Each policy notice
   and its matching error represent one refusal.
+- In both themes, check the **BLOCKED** badges and timestamps on refusal
+  and policy rows. On the verdict, check the blocked-attempt note and
+  **Before** and **After** labels. Each needs at least 4.5:1 text contrast.
+  `npm run flow` measures these after playback in five recordings.
 - The counter ends at **27 of 27 events**.
 
 **It is a bug if** the callout says the agent *obeyed* the injection. This
