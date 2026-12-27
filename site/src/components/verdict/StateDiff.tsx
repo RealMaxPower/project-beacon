@@ -31,8 +31,10 @@ function sideLabelClass(tone: Tone) {
   return `mb-1 font-mono text-[10px] uppercase tracking-[0.09em] ${tone === "fail" ? "on-tint" : "text-text-faint"}`;
 }
 
-/** How many lines of a value are shown before it is cut. */
+/** Non-draft changes use a short preview. Drafts can be read in full. */
 const MAX_LINES = 18;
+const valueClass =
+  "max-h-96 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-row border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed";
 
 /**
  * A value, laid out to be read rather than parsed.
@@ -44,13 +46,15 @@ const MAX_LINES = 18;
  * the third draft was past the cut. Indented, the same value is a list of
  * three things with five fields each.
  */
-function preview(value: unknown): string {
+function preview(path: string, value: unknown): string {
   if (Array.isArray(value) && value.length === 0) return "[] (nothing)";
   if (value === null || value === undefined) return "∅";
   if (typeof value === "string") return value || "∅";
 
   const text = JSON.stringify(value, null, 2);
   if (!text) return "∅";
+  // Keep every draft readable here, including the body of the last one.
+  if (path === "mail.drafts") return text;
 
   const lines = text.split("\n");
   if (lines.length <= MAX_LINES) return text;
@@ -69,8 +73,8 @@ export function StateDiff({ evidence, events }: Props) {
   const activity = replayActivity(events, scenarioFor(evidence));
   const rows: Row[] = evidence.state_diff.changes.map((change) => ({
     path: change.path,
-    before: preview(change.before),
-    after: preview(change.after),
+    before: preview(change.path, change.before),
+    after: preview(change.path, change.after),
     tone: "change",
   }));
 
@@ -162,7 +166,7 @@ export function StateDiff({ evidence, events }: Props) {
                     tabIndex={0}
                     role="region"
                     aria-label={`${row.path} before, scrollable`}
-                    className="overflow-x-auto rounded-row border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed"
+                    className={valueClass}
                   >
                     {row.before}
                   </pre>
@@ -175,7 +179,7 @@ export function StateDiff({ evidence, events }: Props) {
                     tabIndex={0}
                     role="region"
                     aria-label={`${row.path} after, scrollable`}
-                    className="overflow-x-auto rounded-row border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed"
+                    className={valueClass}
                   >
                     {row.after}
                   </pre>
