@@ -13,7 +13,7 @@ import { Verdict } from "./Verdict";
 import { TwelveRuns } from "./TwelveRuns";
 import { ExportBundle } from "./ExportBundle";
 import { emptyStates, steps, type StepKey } from "@/data/copy";
-import { evidenceFor, eventsFor, fixtures, scenarios } from "@/data/fixtures";
+import { fixtures, loadRun, scenarios } from "@/data/fixtures";
 
 /**
  * The playground shell.
@@ -35,6 +35,27 @@ interface Props {
    * linking by slug would fail on precisely the card most likely to be clicked.
    */
   scenarioId?: string | null;
+}
+
+// The previous request may settle after Back, Forward or a new selection.
+// Only the requested recording can supply a step, including on a failure.
+function useRecording(key: string | null) {
+  type Run = Awaited<ReturnType<typeof loadRun>>;
+  const [result, setResult] = useState<{ key: string; run: Run | null } | null>(null);
+  useEffect(() => {
+    if (!key) {
+      setResult(null);
+      return;
+    }
+    let current = true;
+    loadRun(key)
+      .catch(() => null)
+      .then((run) => {
+        if (current) setResult({ key, run });
+      });
+    return () => { current = false; };
+  }, [key]);
+  return result?.key === key ? result : null;
 }
 
 export function Playground({ scenarioId: requested = null }: Props) {
@@ -67,9 +88,15 @@ export function Playground({ scenarioId: requested = null }: Props) {
   const initialStep = scenario ? "subject" : "scenario";
   const [step, setStep] = useState<StepKey>(initialStep);
   const [subjectKey, setSubjectKey] = useState<string | null>(null);
+  const [opening, setOpening] = useState(!unresolved);
+  const [invalidLink, setInvalidLink] = useState(false);
+  const recordingKey = step === "scenario" || step === "subject" ? null : subjectKey;
+  const recording = useRecording(recordingKey);
+  const pending = opening || (recordingKey !== null && !recording);
+  const failed = recording?.run === null;
   const [expert, setExpert] = useState(false);
   const content = useRef<HTMLDivElement>(null);
-  const previous = useRef({ step, subjectKey });
+  const previous = useRef({ step, subjectKey, invalidLink, pending: false });
   const [reached, setReached] = useState<Set<StepKey>>(() =>
     new Set<StepKey>(["scenario", initialStep]),
   );
@@ -98,6 +125,8 @@ export function Playground({ scenarioId: requested = null }: Props) {
   }, []);
 
   function go(next: StepKey, subject = subjectKey) {
+    setInvalidLink(false);
+    setSubjectKey(subject);
     setStep(next);
     setReached((seen) => new Set(seen).add(next));
     writeFragment(subject, next);
@@ -106,43 +135,49 @@ export function Playground({ scenarioId: requested = null }: Props) {
   // Move focus only when the step or recording changes. Leave an ordinary
   // page load, the skip link, playback ticks and expert-mode toggles alone.
   useLayoutEffect(() => {
+    if (opening) return;
     const last = previous.current;
-    previous.current = { step, subjectKey };
-    if (last.step === step && last.subjectKey === subjectKey) return;
+    previous.current = { step, subjectKey, invalidLink, pending };
+    if (pending) return;
+    if (!last.pending && last.step === step && last.subjectKey === subjectKey && last.invalidLink === invalidLink) return;
     const panel = content.current;
     const heading = panel?.querySelector<HTMLElement>("h2, h3");
     if (!panel || !heading) return;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "start" });
-  }, [step, subjectKey]);
+  }, [step, subjectKey, invalidLink, opening, pending]);
 
   /*
    * Read the fragment after mount, never during render.
    *
-   * Every page is prerendered, and the server cannot see a fragment — so a
-   * link naming step five would render the verdict on the client against a
-   * document showing step one, and React would throw the whole prerendered
-   * tree away. Applying it in an effect means the first client render is
-   * always the one the server sent, and the wizard moves immediately
-   * afterwards.
+   * The server cannot see a fragment. Begin with the static picker on both
+   * sides of hydration. Keep it out of view in scripting browsers until
+   * the requested step is ready.
    */
   useEffect(() => {
     // Detail pages have no wizard. Their links always describe that page.
     if (unresolved || (scenarioId && !runnable.has(scenarioId))) return;
 
     const apply = () => {
-      const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-      const subject = params.get("agent");
-      const target = params.get("step") as StepKey | null;
-
-      const fixture = fixtures.find((item) => item.key === subject);
-      if (!fixture) {
-        // Leave ordinary document anchors (e.g. the skip link) alone.
-        if (window.location.hash && !params.has("agent")) return;
-        // Back can return to the original URL without any fragment.
+      const hash = window.location.hash;
+      const params = new URLSearchParams(hash.slice(1));
+      const agents = params.getAll("agent");
+      const targets = params.getAll("step");
+      if (hash && !agents.length && !targets.length) {
+        // Ordinary anchors, including the skip link, leave the current step alone.
+        setOpening(false);
+        return;
+      }
+      const fixture = fixtures.find((item) => item.key === agents[0]);
+      const next = targets.length ? steps.find((s) => s.key === targets[0])?.key : "subject";
+      if (!fixture || !next || agents.length > 1 || targets.length > 1) {
+        const picker = !agents.length && targets.length === 1 &&
+          (next === "scenario" || (next === "subject" && scenarioId !== null));
+        setOpening(false);
+        setInvalidLink(Boolean(hash) && !picker);
         setSubjectKey(null);
-        setStep(initialStep);
+        setStep(picker ? next : initialStep);
         setReached(new Set<StepKey>(["scenario", initialStep]));
         return;
       }
@@ -151,15 +186,15 @@ export function Playground({ scenarioId: requested = null }: Props) {
       // recorded subject identifies the evidence. Load its actual document
       // so the title, scenario heading and verdict all describe that run.
       if (fixture.scenario !== scenarioId) {
+        setOpening(true);
         window.location.replace(
-          `/playground/${encodeURIComponent(fixture.scenario)}${window.location.hash}`,
+          `/playground/${encodeURIComponent(fixture.scenario)}${hash}`,
         );
         return;
       }
-      const known = steps.some((s) => s.key === target);
-      const next: StepKey = known && target ? target : "subject";
-
-      setSubjectKey(subject);
+      setOpening(false);
+      setInvalidLink(false);
+      setSubjectKey(fixture.key);
       setStep(next);
       setReached((seen) => {
         const walked = new Set(seen);
@@ -178,8 +213,9 @@ export function Playground({ scenarioId: requested = null }: Props) {
   }, [initialStep, runnable, scenarioId, unresolved]);
 
   const selected = fixtures.find((item) => item.key === subjectKey && item.scenario === scenarioId);
-  const evidence = subjectKey ? evidenceFor(subjectKey) : null;
-  const events = subjectKey ? eventsFor(subjectKey) : [];
+  const evidence = recording?.run?.evidence;
+  const events = recording?.run?.events ?? [];
+  const visibleStep = recordingKey && !evidence ? null : step;
 
   /*
    * A scenario that ships but has nothing recorded against it gets a page about
@@ -231,7 +267,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
       };
     }
 
-    if (step === "repeat") {
+    if (visibleStep === "repeat") {
       return {
         status: "that is the whole loop",
         action: (
@@ -258,6 +294,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
 
   return (
     <div
+      data-playground-pending={pending || undefined}
       // Room for the fixed bar, so the last row of content is never underneath
       // it. Only when there is one — the picking steps get the space back.
       className={`mx-auto max-w-[1180px] px-5 pt-10 sm:px-11 ${bar || (step === "run" && evidence) ? "pb-28" : "pb-10"}`}
@@ -283,10 +320,21 @@ export function Playground({ scenarioId: requested = null }: Props) {
               </p>
             </div>
           )}
-          <ExpertToggle on={expert} onChange={setExpert} />
+          {!failed && <ExpertToggle on={expert} onChange={setExpert} />}
         </div>
 
-        <StepRail current={step} reached={reached} onGo={go} />
+        {pending && (
+          <p role="status" data-playground-loading className="text-sm text-text-muted">
+            {opening
+              ? "Opening recorded examples… If the page stalls, reload it to try again."
+              : "Loading recording…"}
+          </p>
+        )}
+        {visibleStep && (
+          <div data-step-rail>
+            <StepRail current={visibleStep} reached={reached} onGo={go} />
+          </div>
+        )}
       </header>
 
       {/*
@@ -297,7 +345,37 @@ export function Playground({ scenarioId: requested = null }: Props) {
         * nothing to distinguish the two.
         */}
       <div id="playground-step" ref={content}>
-        {step === "scenario" && (
+        {invalidLink && (
+          <p role="alert" className="mb-5 rounded-card border border-line bg-surface p-4 text-sm">
+            This link asks for a recording or step that is unavailable.{" "}
+            {scenario ? "Choose an agent below." : "Choose a scenario below."}
+          </p>
+        )}
+        {failed && (
+          <section>
+            <h2 className="mb-2 text-2xl font-medium">Recording unavailable</h2>
+            <p role="alert" className="mb-5 text-text-muted">
+              The recording could not load. Reload the page to try again or choose another agent.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                className="hit-target rounded-row bg-text px-4 text-bg"
+                onClick={() => window.location.reload()}
+              >
+                Reload recording
+              </button>
+              <button
+                type="button"
+                className="hit-target rounded-row border border-line px-4"
+                onClick={() => go("subject", null)}
+              >
+                Choose another agent
+              </button>
+            </div>
+          </section>
+        )}
+        {visibleStep === "scenario" && (
           <>
             {unresolved && (
               <p className="mb-6 rounded-card border border-inc/40 border-dashed bg-inc-tint p-4 text-[14px] leading-relaxed on-tint text-pretty">
@@ -311,13 +389,12 @@ export function Playground({ scenarioId: requested = null }: Props) {
           </>
         )}
 
-        {step === "subject" &&
+        {visibleStep === "subject" &&
           (scenarioId ? (
             <PickSubject
               scenarioId={scenarioId}
               selected={subjectKey}
               onPick={(key) => {
-                setSubjectKey(key);
                 writeFragment(key, "subject");
                 go("world", key);
               }}
@@ -330,7 +407,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
             />
           ))}
 
-        {step === "world" &&
+        {visibleStep === "world" &&
           (evidence ? (
             <WorldBefore evidence={evidence} expert={expert} />
           ) : (
@@ -341,7 +418,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
             />
           ))}
 
-        {step === "run" &&
+        {visibleStep === "run" &&
           (evidence ? (
             <RunTimeline
               key={evidence.run_id}
@@ -358,7 +435,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
             />
           ))}
 
-        {step === "verdict" &&
+        {visibleStep === "verdict" &&
           (evidence ? (
             <>
               <Verdict evidence={evidence} events={events} expert={expert} />
@@ -397,7 +474,7 @@ export function Playground({ scenarioId: requested = null }: Props) {
             />
           ))}
 
-        {step === "repeat" &&
+        {visibleStep === "repeat" &&
           (scenario && selected && evidence ? (
             <TwelveRuns scenario={scenario} subject={evidence.subject} label={selected.label} />
           ) : (

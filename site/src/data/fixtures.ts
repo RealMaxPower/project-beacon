@@ -34,8 +34,8 @@ import factsJson from "./generated/facts.json";
  * and the panel shows it verbatim.
  */
 /*
- * Two globs, because the marketing page needs five runs and the playground
- * needs all seventeen.
+ * Two globs, because the marketing page needs five runs and a playground
+ * link can request any of the seventeen.
  *
  * Every run used to be eager, so the landing page downloaded 444KB of recorded
  * evidence to render a section that reads one bundle. The runs below are the
@@ -68,21 +68,22 @@ const bundleByKey = new Map<string, string>(
   Object.entries(eagerSources).map(([path, text]) => [idFor(path), text]),
 );
 
-/**
- * Pull in the runs that are not already here.
- *
- * Called by the entry before hydrating a playground route, and by the
- * prerender before rendering one, so every consumer below stays synchronous —
- * which is the point. Making `evidenceFor` async would have reached every
- * screen, every tool and every test for a transfer saving.
- */
+/** A recording is ready only when both its evidence and event log are available. */
+export async function loadRun(key: string) {
+  await Promise.all(["evidence.json", "events.json"].map(async (file) => {
+    const id = `${key}/${file}`;
+    if (!bundleByKey.has(id)) {
+      const load = lazySources[`./generated/${id}`];
+      if (!load) throw new Error("Recording unavailable");
+      bundleByKey.set(id, await load());
+    }
+  }));
+  return { evidence: evidenceFor(key), events: eventsFor(key) };
+}
+
+/** Build and audit tools render every recording synchronously after this. */
 export async function loadAllRuns(): Promise<void> {
-  await Promise.all(
-    Object.entries(lazySources).map(async ([path, load]) => {
-      const id = idFor(path);
-      if (!bundleByKey.has(id)) bundleByKey.set(id, await load());
-    }),
-  );
+  await Promise.all(fixtures.map(({ key }) => loadRun(key)));
 }
 
 const parsed = new Map<string, unknown>();

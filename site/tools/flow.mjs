@@ -9,9 +9,8 @@
  * verdict — was checked only by hand.
  *
  * That mattered more after the route split. The recorded runs are no longer in
- * the main bundle: twelve of the seventeen are fetched by `loadAllRuns()`
- * before hydration on a playground route. `smoke` and `lint` call that
- * function directly, so they would pass whether or not the browser path works.
+ * the main bundle. The browser loads the selected recording on demand.
+ * `smoke` and `lint` preload every run, so they miss failures on that path.
  * This is the check that would notice.
  *
  *     node tools/flow.mjs
@@ -20,6 +19,7 @@
 import assert from "node:assert/strict";
 import { chromium, firefox, webkit } from "playwright";
 import { checkRefusalContrast } from "./contrast.mjs";
+import { checkDirectLinks } from "./direct-links.mjs";
 import { checkInspector } from "./inspector.mjs";
 import { startStaticServer } from "./serve.mjs";
 
@@ -112,6 +112,12 @@ async function checkReplayDetails(instance) {
 
 async function checkInteractions(instance) {
   const engine = instance.browserType().name();
+  try {
+    await checkDirectLinks(instance, base);
+    console.log(`  ok   ${engine} first visible step, shared recordings and link recovery`);
+  } catch (error) {
+    report(`${engine} direct links`, error.message.split("\n")[0]);
+  }
   try {
     await checkReplayDetails(instance);
     console.log(`  ok   ${engine} replay details at 320px and 375px`);

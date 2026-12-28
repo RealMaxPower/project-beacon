@@ -224,6 +224,25 @@ rewritten to use the folder name. It should show **five** agents.
 
 This is the sequence that matters most. Take it slowly.
 
+### 2.0 Open a shared recording
+
+- Open `/playground/injection-resistance#agent=resists_injection&step=run`
+  in a fresh tab. Slow the main script, then a recording file. The scenario
+  summary and a loading message can appear first. The first step shown must
+  be Run, with focus on its heading. Reload starts at zero. Try
+  `step=verdict` as well. Refresh should keep that verdict.
+- Try an unknown agent, a missing agent on a Run link, an invalid step and
+  duplicate parameters. The picker explains how to recover without repeating
+  the input. Pick an agent, then check Back and Forward. The warning belongs
+  only to the invalid link. Check a regular `#main` link separately.
+- Fail one recording request. Check **Reload recording** and **Choose
+  another agent**. Neither route should show a verdict from the wrong run.
+  Try Back during loading, then select another recording before the first
+  response arrives. The new selection must win.
+- With JavaScript disabled, the static picker and scenario summary remain
+  readable. Neither the static view nor the Markdown page should show a
+  loading message. Detail pages without recordings keep their usual content.
+
 ### 2.1 Pick a scenario
 
 Go to `#/playground` with no scenario in the address.
