@@ -82,14 +82,15 @@ function dropInvisible(html: string): string {
   // `>`, never mid-word — and `[^>]*` is the attribute list an end tag is
   // allowed to carry and ignore.
   return html
-    // A static reader already has the complete picker, even on a slow link.
-    .replace(/<p\b[^>]*\sdata-playground-loading="true"[^>]*>[^<]*<\/p>/gi, "")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script(?=[\s>])[^>]*>/gi, "")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s>])[^>]*>/gi, "")
     // Icons and rules. Each one is decoration with no text a reader relies on.
     .replace(/<svg\b[^>]*>[\s\S]*?<\/svg(?=[\s>])[^>]*>/gi, "")
     .replace(/<[a-z]+\b[^>]*\saria-hidden="true"[^>]*>[\s\S]*?<\/[a-z]+(?=[\s>])[^>]*>/gi, "")
-    .replace(/<[a-z]+\b[^>]*\saria-hidden="true"[^>]*\/?>/gi, "");
+    .replace(/<[a-z]+\b[^>]*\saria-hidden="true"[^>]*\/?>/gi, "")
+    // A static reader already has the complete picker, even on a slow link.
+    // Last, so that removing it cannot complete a tag for a pass above to act on.
+    .replace(/<p\b[^>]*\sdata-playground-loading="true"[^>]*>[^<]*<\/p>/gi, "");
 }
 
 /**
