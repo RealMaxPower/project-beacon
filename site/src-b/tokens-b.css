@@ -388,6 +388,22 @@
   --font-mono: "Azeret Mono", ui-monospace, monospace;
 }
 
+/* Fragments never reach the prerenderer. Keep the static picker readable
+   without JavaScript, and show only the scenario and status during startup. */
+[data-playground-loading] {
+  display: none;
+}
+
+@media (scripting: enabled) {
+  [data-playground-loading] {
+    display: block;
+  }
+
+  [data-playground-pending] :is([data-step-rail], #playground-step, header button) {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     box-sizing: border-box;
