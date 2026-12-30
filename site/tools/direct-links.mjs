@@ -6,6 +6,7 @@ const script = /\/assets\/index-[^/]+\.js$/;
 const chunk = /\/assets\/(?:events|evidence)-[^/]+\.js$/;
 const active = 'nav[aria-label="Run steps"] [aria-current="step"]';
 const heading = "#playground-step :is(h2,h3)";
+const progress = '#playground-step [role="progressbar"]';
 
 // Inspect the static document while the entry is held, then the hydrated
 // document while an individual recording is held. Sampling only after load
@@ -50,19 +51,22 @@ export async function checkDirectLinks(browser, base) {
     await page.goto("about:blank");
     await page.goto(url);
   };
+  const checkFirstStep = async (context, step, headingPrefix) => {
+    await page.waitForFunction(() => window.firstStep);
+    const { label, title } = await page.evaluate(() => window.firstStep);
+    assert(label?.endsWith(step), `${context} expected ${step} first, saw ${label}`);
+    assert(title?.startsWith(headingPrefix), `${context} expected heading starting with ${headingPrefix}`);
+  };
   try {
     await page.addInitScript(({ active, heading }) => {
-      window.firstSteps = [];
       function record() {
         const step = document.querySelector(active);
         const title = document.querySelector(heading);
         if (step?.getClientRects().length || title?.getClientRects().length) {
-          const count = document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow");
-          window.firstSteps.push([
-            step?.innerText.trim(),
-            title?.getAttribute("aria-label") ?? title?.innerText.trim(),
-            count,
-          ]);
+          window.firstStep = {
+            label: step?.innerText.trim(),
+            title: title?.getAttribute("aria-label") ?? title?.innerText.trim(),
+          };
           return;
         }
         requestAnimationFrame(record);
@@ -73,9 +77,27 @@ export async function checkDirectLinks(browser, base) {
     await hold(page, scenario + link, script);
     await page.goto("about:blank");
     await hold(page, scenario + link, chunk);
+
+    // Prove the reload resets an in-progress replay. WebKit can delay the
+    // first animation frame long enough for several playback ticks to pass.
+    await page.waitForFunction(
+      (selector) => Number(document.querySelector(selector)?.getAttribute("aria-valuenow")) > 0,
+      progress,
+    );
+    await page.addInitScript(({ url, progress }) => {
+      if (location.href !== url) return;
+      const observer = new MutationObserver(() => {
+        const bar = document.querySelector(progress);
+        if (!bar) return;
+        window.initialProgress = bar.getAttribute("aria-valuenow");
+        observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }, { url: scenario + link, progress });
     await page.reload();
-    await page.waitForFunction(() => window.firstSteps.length > 0);
-    assert.equal(await page.evaluate(() => window.firstSteps[0][2]), "0");
+    await checkFirstStep("Reload", "Run", "Running.");
+    const initial = await page.evaluate(() => window.initialProgress);
+    assert.equal(initial, "0", `Reload expected zero events at startup, saw ${initial ?? "no count"}`);
 
     const requests = [];
     page.on("request", (r) => { if (chunk.test(r.url())) requests.push(r.url()); });
@@ -84,10 +106,8 @@ export async function checkDirectLinks(browser, base) {
         requests.length = 0;
         const url = catalog + "/" + scenario + "#agent=" + key + "&step=" + step;
         await fresh(url);
-        await page.waitForFunction(() => window.firstSteps.length > 0);
-        const [label, title] = await page.evaluate(() => window.firstSteps[0]);
-        assert(label.endsWith(step === "run" ? "Run" : "Verdict"), key + " opened on " + label);
-        assert(title.startsWith(step === "run" ? "Running." : verdict), key + " opened with " + title);
+        if (step === "run") await checkFirstStep(key, "Run", "Running.");
+        else await checkFirstStep(key, "Verdict", verdict);
         assert(await page.locator(heading).first().evaluate((el) => el === document.activeElement));
         assert.equal(page.url(), url);
         assert(requests.length <= 2, "a single recording loaded unrelated evidence");
