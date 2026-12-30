@@ -515,6 +515,10 @@ function auditStripping() {
      "<p>KEEP</p><script>POISON</scriptx>", true],
     ["markup that only looks like a completed script",
      "<p>KEEP</p><sc<script>x</script>ript>POISON</script>", true],
+    // Chromium builds no script here either. Dropping the loading line before
+    // the scripts would complete the tag and take POISON with it.
+    ["a loading line inside a broken script tag",
+     `<p>KEEP</p><scr<p data-playground-loading="true">x</p>ipt>POISON</script>`, true],
   ] as const) {
     checked += 1;
     for (const [where, text] of [
