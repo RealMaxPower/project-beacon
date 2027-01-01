@@ -28,6 +28,10 @@ statements it cannot back.
 
 ### Fixed
 
+- The MCP server now reads a refused request's body before answering. A
+  valid call sent after a refusal on the same connection was answered 400,
+  and on Windows the refusal itself could be lost. Reading stops at 64 KiB or
+  one second and the connection is then closed.
 - On the homepage, Tab now lands on the selected inspector tab. Left and
   Right Arrow switch sections, and Home and End jump to the first and last
   tabs. The focused tab stays visible on narrow screens.

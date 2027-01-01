@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
 import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -264,6 +267,104 @@ class TransportTests(unittest.TestCase):
                 url=self.url.replace("/mcp", "/elsewhere"),
             )
         self.assertEqual(caught.exception.code, 404)
+
+    def test_a_refusal_leaves_the_connection_usable(self) -> None:
+        """
+        A refusal that leaves the body unread hands it to the next request on
+        the same connection, which is then answered 400 however valid it is.
+        If the connection closes instead, Windows can discard the refusal.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        valid = {"Authorization": f"Bearer {self.service.token}"}
+        for what, path, headers, status in (
+            ("missing token", "/mcp", {}, 401),
+            ("wrong token", "/mcp", {"Authorization": "Bearer nope"}, 401),
+            ("unknown path", "/elsewhere", valid, 404),
+        ):
+            with self.subTest(what):
+                connection = http.client.HTTPConnection(host, port, timeout=5)
+                self.addCleanup(connection.close)
+                connection.request("POST", path, body, headers)
+                with connection.getresponse() as refusal:
+                    refusal.read()
+                    self.assertEqual(refusal.status, status)
+                    self.assertFalse(refusal.will_close)
+                connection.request("POST", "/mcp", body, valid)
+                with connection.getresponse() as answer:
+                    self.assertEqual(answer.status, 200)
+
+    def test_a_refusal_does_not_wait_for_the_body_it_was_promised(self) -> None:
+        for what, header in (
+            ("nothing sent", "Content-Length: 50"),
+            ("more than a refusal reads", f"Content-Length: {MAX_BODY_BYTES}"),
+            ("more digits than an int", f"Content-Length: {'9' * 5000}"),
+            ("no declared length", "Transfer-Encoding: chunked"),
+        ):
+            with self.subTest(what):
+                answer = self._raw(
+                    f"POST /mcp HTTP/1.1\r\nHost: localhost\r\n{header}\r\n"
+                )
+                self.assertIn(b" 401 ", answer)
+                # What was not read must not be taken for another request.
+                self.assertIn(b"Connection: close", answer)
+
+    def test_a_slow_body_does_not_keep_a_refused_caller_connected(self) -> None:
+        host, port = self.service._httpd.server_address[:2]
+        connection = socket.create_connection((host, port), timeout=5)
+        self.addCleanup(connection.close)
+        started = time.monotonic()
+        connection.sendall(
+            b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5000\r\n\r\n"
+        )
+        connection.settimeout(0.05)
+        while time.monotonic() - started < 5:
+            try:
+                connection.sendall(b"x")
+                connection.recv(400)
+                break
+            except socket.timeout:
+                continue
+            except OSError:
+                # Closed with a byte on the way. Giving up is what is being
+                # asked about, and the answer's arrival is tested above.
+                break
+        self.assertLess(time.monotonic() - started, 4)
+
+    def test_refused_callers_cannot_hold_up_shutdown(self) -> None:
+        """
+        `stop()` waits for requests being served and records a limitation when
+        one outlasts it. Callers with no token must not be able to put that on
+        somebody's run, including by taking turns on connections they already
+        had open when it stopped accepting more.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        connections = [
+            socket.create_connection((host, port), timeout=5) for _ in range(9)
+        ]
+        for connection in connections:
+            self.addCleanup(connection.close)
+        stopped = threading.Event()
+
+        def take_turns() -> None:
+            for connection in connections:
+                try:
+                    connection.sendall(
+                        b"POST /mcp HTTP/1.1\r\nHost: localhost\r\n"
+                        b"Content-Length: 50\r\n\r\n"
+                    )
+                except OSError:
+                    pass
+                if stopped.wait(0.7):
+                    return
+
+        caller = threading.Thread(target=take_turns, daemon=True)
+        caller.start()
+        self.addCleanup(caller.join, 5)
+        self.addCleanup(stopped.set)
+        time.sleep(0.2)
+        self.service.stop()
+        self.assertTrue(self.service.drained)
 
     def test_get_is_refused_since_there_is_no_server_stream(self) -> None:
         with self.assertRaises(urllib.error.HTTPError) as caught:
