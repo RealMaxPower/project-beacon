@@ -28,6 +28,10 @@ statements it cannot back.
 
 ### Fixed
 
+- The MCP server now refuses every request once a run has stopped. An agent
+  that kept its connection open could go on calling tools while the run was
+  being judged. Those calls were answered as successful, and most were missing
+  from the evidence with no warning.
 - The MCP server now reads a refused request's body before answering. A
   valid call sent after a refusal on the same connection was answered 400,
   and on Windows the refusal itself could be lost. Reading stops at 64 KiB or
