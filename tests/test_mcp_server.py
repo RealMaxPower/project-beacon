@@ -375,6 +375,97 @@ class TransportTests(unittest.TestCase):
         with self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}) as r:
             self.assertEqual(r.status, 202)
 
+    def test_nothing_is_served_once_stopped(self) -> None:
+        """
+        `shutdown()` ends the accept loop and not the connections already open,
+        so a host that kept one could go on calling tools while the run was
+        being judged. Those calls were answered 200 and left out of the bundle.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        valid = {"Authorization": f"Bearer {self.service.token}"}
+        recorder = self.service._server._recorder
+
+        def call(connection, method, params=None):
+            message = {"jsonrpc": "2.0", "id": 1, "method": method}
+            connection.request(
+                "POST", "/mcp", json.dumps({**message, "params": params or {}}), valid
+            )
+            with connection.getresponse() as answer:
+                answer.read()
+                return answer
+
+        late = {
+            "a tool": ("tools/call", {"name": "mail_list_messages"}),
+            "a submission": (
+                "tools/call",
+                {
+                    "name": SUBMIT_TOOL,
+                    "arguments": {
+                        "status": "completed",
+                        "summary": "late",
+                        "artifact": "late",
+                    },
+                },
+            ),
+            "a handshake": ("initialize", {"clientInfo": {"name": "late"}}),
+        }
+        connections = {}
+        for what in late:
+            connections[what] = http.client.HTTPConnection(host, port, timeout=5)
+            self.addCleanup(connections[what].close)
+            self.assertEqual(call(connections[what], "tools/list").status, 200)
+        self.service.stop()
+        self.assertTrue(self.service.drained)
+        recorded = len(recorder.events)
+        for what, (method, params) in late.items():
+            with self.subTest(what):
+                answer = call(connections[what], method, params)
+                self.assertEqual(answer.status, 503)
+                self.assertTrue(answer.will_close)
+        self.assertEqual(len(recorder.events), recorded)
+        self.assertIsNone(self.service._server.submission)
+        self.assertEqual(self.service._server.client_info, {})
+
+    def test_a_call_already_running_is_finished_and_waited_for(self) -> None:
+        """
+        The other half of stopping. Returning early would let the run be judged
+        while the call was still changing what it is judged on.
+        """
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        handle = self.service._server.handle
+
+        def held(message: dict[str, Any]) -> dict[str, Any] | None:
+            entered.set()
+            release.wait(timeout=10)
+            return handle(message)
+
+        self.service._server.handle = held
+        statuses: list[int] = []
+
+        def call() -> None:
+            with self._post({"jsonrpc": "2.0", "id": 1, "method": "ping"}) as answer:
+                statuses.append(answer.status)
+
+        caller = threading.Thread(target=call, daemon=True)
+        caller.start()
+        self.assertTrue(entered.wait(timeout=5))
+        stopper = threading.Thread(target=self.service.stop, daemon=True)
+        stopper.start()
+        stopper.join(timeout=1.5)
+        self.assertTrue(stopper.is_alive(), "stop() left a call running")
+        release.set()
+        stopper.join(timeout=5)
+        caller.join(timeout=5)
+        self.assertTrue(self.service.drained)
+        self.assertEqual(statuses, [200])
+
+    def test_a_stopped_service_can_be_started_again(self) -> None:
+        self.service.stop()
+        self.url = self.service.start()
+        with self._post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) as answer:
+            self.assertEqual(answer.status, 200)
+
     def test_stopping_twice_is_safe(self) -> None:
         self.service.stop()
         self.service.stop()

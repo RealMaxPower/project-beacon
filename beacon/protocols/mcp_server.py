@@ -334,6 +334,9 @@ class MCPHTTPService:
     def start(self) -> str:
         if self._httpd:
             raise RuntimeError("MCP service is already running")
+        # A fresh count each time. The last one stays closed, so a connection
+        # left over from before `stop()` is still turned away.
+        self._inflight = _InFlight()
         self._httpd = ThreadingHTTPServer(
             (self._host, self._port),
             _handler_class(self._server, self.token, self._path, self._inflight),
@@ -346,9 +349,12 @@ class MCPHTTPService:
     def stop(self) -> None:
         if not self._httpd:
             return
-        # Accept loop first, so nothing new arrives; then wait for what is
-        # already inside a handler. Without the second step the caller returns
-        # to a run whose services can still change under it.
+        # Turn new requests away first. `shutdown()` ends the accept loop and
+        # not the connections already open, and a host that kept one could go
+        # on calling tools while the run was being judged. Then wait for what
+        # is already inside a handler. Without both, the caller returns to a
+        # run whose services can still change under it.
+        self._inflight.close()
         self._httpd.shutdown()
         self.drained = self._inflight.drain(SHUTDOWN_DRAIN_SECONDS)
         self._httpd.server_close()
@@ -382,9 +388,17 @@ limitation saying so, and a verdict still comes out.
 """
 
 
+class _Stopped(Exception):
+    """Raised on entering an `_InFlight` that has been closed."""
+
+
 class _InFlight:
     """
     Counts requests being served, so shutdown can wait for them to finish.
+
+    Once closed it lets nothing else in, which is what makes an empty count
+    final. Closing and counting share one lock, so a request is either counted
+    or turned away.
 
     Tracked here rather than through `socketserver`'s own thread list, whose
     joining behaviour is tied to `block_on_close` and has no timeout — waiting
@@ -393,10 +407,17 @@ class _InFlight:
 
     def __init__(self) -> None:
         self._count = 0
+        self._closed = False
         self._idle = threading.Condition()
+
+    def close(self) -> None:
+        with self._idle:
+            self._closed = True
 
     def __enter__(self) -> None:
         with self._idle:
+            if self._closed:
+                raise _Stopped
             self._count += 1
 
     def __exit__(self, *_: Any) -> None:
@@ -445,7 +466,7 @@ def _handler_class(
             self.end_headers()
             self.wfile.write(body)
 
-        def _refuse(self, status: int, payload: Any) -> None:
+        def _refuse(self, status: int, payload: Any, *, close: bool = False) -> None:
             """
             Answer without acting, leaving nothing behind on the socket.
 
@@ -453,8 +474,8 @@ def _handler_class(
             followed a refusal was answered 400. If the connection closed
             instead, Windows could discard the refusal along with the body.
             """
-            discarded = self._discard_body()
-            self._send(status, payload, {} if discarded else {"Connection": "close"})
+            keep = self._discard_body() and not close
+            self._send(status, payload, {} if keep else {"Connection": "close"})
 
         def _discard_body(self) -> bool:
             """Read off the declared body. False if any of it may remain."""
@@ -514,8 +535,13 @@ def _handler_class(
             # for a call that is about to be let through. Refusing is not
             # counted. It touches no state, and it waits on the caller, who
             # could otherwise hold `stop()` up without a token.
-            with inflight:
-                refusal = self._serve_post()
+            try:
+                with inflight:
+                    refusal = self._serve_post()
+            except _Stopped:
+                # Not recorded. The evidence is being read by now.
+                self._refuse(503, {"error": "the run is over"}, close=True)
+                return
             if refusal is not None:
                 self._refuse(*refusal)
 
