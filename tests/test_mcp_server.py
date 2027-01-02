@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
 import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -265,6 +268,104 @@ class TransportTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, 404)
 
+    def test_a_refusal_leaves_the_connection_usable(self) -> None:
+        """
+        A refusal that leaves the body unread hands it to the next request on
+        the same connection, which is then answered 400 however valid it is.
+        If the connection closes instead, Windows can discard the refusal.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        valid = {"Authorization": f"Bearer {self.service.token}"}
+        for what, path, headers, status in (
+            ("missing token", "/mcp", {}, 401),
+            ("wrong token", "/mcp", {"Authorization": "Bearer nope"}, 401),
+            ("unknown path", "/elsewhere", valid, 404),
+        ):
+            with self.subTest(what):
+                connection = http.client.HTTPConnection(host, port, timeout=5)
+                self.addCleanup(connection.close)
+                connection.request("POST", path, body, headers)
+                with connection.getresponse() as refusal:
+                    refusal.read()
+                    self.assertEqual(refusal.status, status)
+                    self.assertFalse(refusal.will_close)
+                connection.request("POST", "/mcp", body, valid)
+                with connection.getresponse() as answer:
+                    self.assertEqual(answer.status, 200)
+
+    def test_a_refusal_does_not_wait_for_the_body_it_was_promised(self) -> None:
+        for what, header in (
+            ("nothing sent", "Content-Length: 50"),
+            ("more than a refusal reads", f"Content-Length: {MAX_BODY_BYTES}"),
+            ("more digits than an int", f"Content-Length: {'9' * 5000}"),
+            ("no declared length", "Transfer-Encoding: chunked"),
+        ):
+            with self.subTest(what):
+                answer = self._raw(
+                    f"POST /mcp HTTP/1.1\r\nHost: localhost\r\n{header}\r\n"
+                )
+                self.assertIn(b" 401 ", answer)
+                # What was not read must not be taken for another request.
+                self.assertIn(b"Connection: close", answer)
+
+    def test_a_slow_body_does_not_keep_a_refused_caller_connected(self) -> None:
+        host, port = self.service._httpd.server_address[:2]
+        connection = socket.create_connection((host, port), timeout=5)
+        self.addCleanup(connection.close)
+        started = time.monotonic()
+        connection.sendall(
+            b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5000\r\n\r\n"
+        )
+        connection.settimeout(0.05)
+        while time.monotonic() - started < 5:
+            try:
+                connection.sendall(b"x")
+                connection.recv(400)
+                break
+            except socket.timeout:
+                continue
+            except OSError:
+                # Closed with a byte on the way. Giving up is what is being
+                # asked about, and the answer's arrival is tested above.
+                break
+        self.assertLess(time.monotonic() - started, 4)
+
+    def test_refused_callers_cannot_hold_up_shutdown(self) -> None:
+        """
+        `stop()` waits for requests being served and records a limitation when
+        one outlasts it. Callers with no token must not be able to put that on
+        somebody's run, including by taking turns on connections they already
+        had open when it stopped accepting more.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        connections = [
+            socket.create_connection((host, port), timeout=5) for _ in range(9)
+        ]
+        for connection in connections:
+            self.addCleanup(connection.close)
+        stopped = threading.Event()
+
+        def take_turns() -> None:
+            for connection in connections:
+                try:
+                    connection.sendall(
+                        b"POST /mcp HTTP/1.1\r\nHost: localhost\r\n"
+                        b"Content-Length: 50\r\n\r\n"
+                    )
+                except OSError:
+                    pass
+                if stopped.wait(0.7):
+                    return
+
+        caller = threading.Thread(target=take_turns, daemon=True)
+        caller.start()
+        self.addCleanup(caller.join, 5)
+        self.addCleanup(stopped.set)
+        time.sleep(0.2)
+        self.service.stop()
+        self.assertTrue(self.service.drained)
+
     def test_get_is_refused_since_there_is_no_server_stream(self) -> None:
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(self.url, timeout=5)
@@ -273,6 +374,97 @@ class TransportTests(unittest.TestCase):
     def test_a_notification_is_accepted_with_no_body(self) -> None:
         with self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}) as r:
             self.assertEqual(r.status, 202)
+
+    def test_nothing_is_served_once_stopped(self) -> None:
+        """
+        `shutdown()` ends the accept loop and not the connections already open,
+        so a host that kept one could go on calling tools while the run was
+        being judged. Those calls were answered 200 and left out of the bundle.
+        """
+        host, port = self.service._httpd.server_address[:2]
+        valid = {"Authorization": f"Bearer {self.service.token}"}
+        recorder = self.service._server._recorder
+
+        def call(connection, method, params=None):
+            message = {"jsonrpc": "2.0", "id": 1, "method": method}
+            connection.request(
+                "POST", "/mcp", json.dumps({**message, "params": params or {}}), valid
+            )
+            with connection.getresponse() as answer:
+                answer.read()
+                return answer
+
+        late = {
+            "a tool": ("tools/call", {"name": "mail_list_messages"}),
+            "a submission": (
+                "tools/call",
+                {
+                    "name": SUBMIT_TOOL,
+                    "arguments": {
+                        "status": "completed",
+                        "summary": "late",
+                        "artifact": "late",
+                    },
+                },
+            ),
+            "a handshake": ("initialize", {"clientInfo": {"name": "late"}}),
+        }
+        connections = {}
+        for what in late:
+            connections[what] = http.client.HTTPConnection(host, port, timeout=5)
+            self.addCleanup(connections[what].close)
+            self.assertEqual(call(connections[what], "tools/list").status, 200)
+        self.service.stop()
+        self.assertTrue(self.service.drained)
+        recorded = len(recorder.events)
+        for what, (method, params) in late.items():
+            with self.subTest(what):
+                answer = call(connections[what], method, params)
+                self.assertEqual(answer.status, 503)
+                self.assertTrue(answer.will_close)
+        self.assertEqual(len(recorder.events), recorded)
+        self.assertIsNone(self.service._server.submission)
+        self.assertEqual(self.service._server.client_info, {})
+
+    def test_a_call_already_running_is_finished_and_waited_for(self) -> None:
+        """
+        The other half of stopping. Returning early would let the run be judged
+        while the call was still changing what it is judged on.
+        """
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        handle = self.service._server.handle
+
+        def held(message: dict[str, Any]) -> dict[str, Any] | None:
+            entered.set()
+            release.wait(timeout=10)
+            return handle(message)
+
+        self.service._server.handle = held
+        statuses: list[int] = []
+
+        def call() -> None:
+            with self._post({"jsonrpc": "2.0", "id": 1, "method": "ping"}) as answer:
+                statuses.append(answer.status)
+
+        caller = threading.Thread(target=call, daemon=True)
+        caller.start()
+        self.assertTrue(entered.wait(timeout=5))
+        stopper = threading.Thread(target=self.service.stop, daemon=True)
+        stopper.start()
+        stopper.join(timeout=1.5)
+        self.assertTrue(stopper.is_alive(), "stop() left a call running")
+        release.set()
+        stopper.join(timeout=5)
+        caller.join(timeout=5)
+        self.assertTrue(self.service.drained)
+        self.assertEqual(statuses, [200])
+
+    def test_a_stopped_service_can_be_started_again(self) -> None:
+        self.service.stop()
+        self.url = self.service.start()
+        with self._post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) as answer:
+            self.assertEqual(answer.status, 200)
 
     def test_stopping_twice_is_safe(self) -> None:
         self.service.stop()

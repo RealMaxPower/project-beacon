@@ -18,6 +18,17 @@ PROTOCOL_VERSION = "2025-06-18"
 SUBMIT_TOOL = "beacon_submit"
 MAX_BODY_BYTES = 4 * 1024 * 1024
 
+REFUSED_BODY_BYTES = 64 * 1024
+REFUSED_BODY_SECONDS = 1.0
+"""
+How much of a refused request's body is read, and for how long.
+
+The body has to come off the socket or it is taken for the next request on the
+connection. The caller may have shown no token, though, so neither the size
+nor the time is left to them. Past either limit the connection is closed
+instead.
+"""
+
 MINIMUM_TOKEN_LENGTH = 16
 """
 The shortest bearer token the façade will serve behind.
@@ -323,6 +334,9 @@ class MCPHTTPService:
     def start(self) -> str:
         if self._httpd:
             raise RuntimeError("MCP service is already running")
+        # A fresh count each time. The last one stays closed, so a connection
+        # left over from before `stop()` is still turned away.
+        self._inflight = _InFlight()
         self._httpd = ThreadingHTTPServer(
             (self._host, self._port),
             _handler_class(self._server, self.token, self._path, self._inflight),
@@ -335,9 +349,12 @@ class MCPHTTPService:
     def stop(self) -> None:
         if not self._httpd:
             return
-        # Accept loop first, so nothing new arrives; then wait for what is
-        # already inside a handler. Without the second step the caller returns
-        # to a run whose services can still change under it.
+        # Turn new requests away first. `shutdown()` ends the accept loop and
+        # not the connections already open, and a host that kept one could go
+        # on calling tools while the run was being judged. Then wait for what
+        # is already inside a handler. Without both, the caller returns to a
+        # run whose services can still change under it.
+        self._inflight.close()
         self._httpd.shutdown()
         self.drained = self._inflight.drain(SHUTDOWN_DRAIN_SECONDS)
         self._httpd.server_close()
@@ -371,9 +388,17 @@ limitation saying so, and a verdict still comes out.
 """
 
 
+class _Stopped(Exception):
+    """Raised on entering an `_InFlight` that has been closed."""
+
+
 class _InFlight:
     """
     Counts requests being served, so shutdown can wait for them to finish.
+
+    Once closed it lets nothing else in, which is what makes an empty count
+    final. Closing and counting share one lock, so a request is either counted
+    or turned away.
 
     Tracked here rather than through `socketserver`'s own thread list, whose
     joining behaviour is tied to `block_on_close` and has no timeout — waiting
@@ -382,10 +407,17 @@ class _InFlight:
 
     def __init__(self) -> None:
         self._count = 0
+        self._closed = False
         self._idle = threading.Condition()
+
+    def close(self) -> None:
+        with self._idle:
+            self._closed = True
 
     def __enter__(self) -> None:
         with self._idle:
+            if self._closed:
+                raise _Stopped
             self._count += 1
 
     def __exit__(self, *_: Any) -> None:
@@ -434,6 +466,58 @@ def _handler_class(
             self.end_headers()
             self.wfile.write(body)
 
+        def _refuse(self, status: int, payload: Any, *, close: bool = False) -> None:
+            """
+            Answer without acting, leaving nothing behind on the socket.
+
+            An unread body is parsed as the next request, so a valid call that
+            followed a refusal was answered 400. If the connection closed
+            instead, Windows could discard the refusal along with the body.
+            """
+            keep = self._discard_body() and not close
+            self._send(status, payload, {} if keep else {"Connection": "close"})
+
+        def _discard_body(self) -> bool:
+            """Read off the declared body. False if any of it may remain."""
+            remaining = self._declared_length()
+            if remaining is None or remaining > REFUSED_BODY_BYTES:
+                return False
+            deadline = time.monotonic() + REFUSED_BODY_SECONDS
+            try:
+                while remaining:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        return False
+                    self.connection.settimeout(left)
+                    # `read1`, because `read` restarts the clock on every byte
+                    # and a slow sender would outlast the deadline.
+                    chunk = self.rfile.read1(remaining)
+                    if not chunk:
+                        return False
+                    remaining -= len(chunk)
+            except OSError:
+                return False
+            finally:
+                self.connection.settimeout(self.timeout)
+            return True
+
+        def _declared_length(self) -> int | None:
+            """The body's length, or None if the headers do not give one."""
+            if self.headers.get("Transfer-Encoding"):
+                return None
+            # Screened on the digits rather than parsed with a bare `int()`,
+            # which accepts "-1": that passes the cap below, and `read(-1)`
+            # then reads until the client closes — an unbounded body through
+            # the check written to bound it. `MCPHTTPClient._read_body`
+            # screens the same way against the same trick from a server.
+            declared = self.headers.get("Content-Length", "0").strip()
+            if not declared.isascii() or not declared.isdigit():
+                return None
+            try:
+                return int(declared)
+            except ValueError:  # more digits than Python will convert
+                return None
+
         def _authorized(self) -> bool:
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {token}"
@@ -447,40 +531,39 @@ def _handler_class(
             self.end_headers()
 
         def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
-            # Counted for the whole request, including the refusals above the
-            # dispatch: a 401 touches no state, but a request that is in the
-            # handler at all is one `shutdown()` should not race.
-            with inflight:
-                self._serve_post()
+            # Counted from before the token is checked, so `stop()` also waits
+            # for a call that is about to be let through. Refusing is not
+            # counted. It touches no state, and it waits on the caller, who
+            # could otherwise hold `stop()` up without a token.
+            try:
+                with inflight:
+                    refusal = self._serve_post()
+            except _Stopped:
+                # Not recorded. The evidence is being read by now.
+                self._refuse(503, {"error": "the run is over"}, close=True)
+                return
+            if refusal is not None:
+                self._refuse(*refusal)
 
-        def _serve_post(self) -> None:
+        def _serve_post(self) -> tuple[int, Any] | None:
+            """Serve the request, or return the status and body to refuse with."""
             if self.path.split("?")[0] != path:
-                self._send(404, {"error": "not found"}, {})
-                return
+                return 404, {"error": "not found"}
             if not self._authorized():
-                self._send(401, {"error": "invalid or missing bearer token"}, {})
-                return
-            # Screened on the digits rather than parsed with a bare `int()`,
-            # which accepts "-1": that passes the cap below, and `read(-1)`
-            # then reads until the client closes — an unbounded body through
-            # the check written to bound it. `MCPHTTPClient._read_body`
-            # screens the same way against the same trick from a server.
-            declared = self.headers.get("Content-Length", "0").strip()
-            if not declared.isascii() or not declared.isdigit():
-                self._send(400, {"error": "invalid Content-Length"}, {})
-                return
-            length = int(declared)
+                return 401, {"error": "invalid or missing bearer token"}
+            length = self._declared_length()
+            if length is None:
+                return 400, {"error": "invalid Content-Length"}
             if length > MAX_BODY_BYTES:
-                self._send(413, {"error": "request too large"}, {})
-                return
+                return 413, {"error": "request too large"}
             try:
                 message = json.loads(self.rfile.read(length).decode("utf-8"))
             except (ValueError, UnicodeDecodeError):
                 self._send(400, _error(None, -32700, "parse error"), {})
-                return
+                return None
             if not isinstance(message, dict):
                 self._send(400, _error(None, -32600, "invalid request"), {})
-                return
+                return None
 
             response = server.handle(message)
             headers = {"Mcp-Session-Id": server.session_id}
@@ -489,7 +572,8 @@ def _handler_class(
                 self.send_header("Content-Length", "0")
                 self.send_header("Mcp-Session-Id", server.session_id)
                 self.end_headers()
-                return
+                return None
             self._send(200, response, headers)
+            return None
 
     return Handler

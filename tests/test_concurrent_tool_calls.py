@@ -8,7 +8,7 @@ from unittest import mock
 
 import beacon.models as models
 from beacon.models import EventRecorder
-from beacon.protocols.mcp_server import _InFlight
+from beacon.protocols.mcp_server import _InFlight, _Stopped
 from beacon.services import ToolRouter
 
 
@@ -236,6 +236,36 @@ class ShutdownDrainTests(unittest.TestCase):
         worker.start()
         self.assertTrue(started.wait(timeout=10))
         self.assertFalse(inflight.drain(timeout=0.2))
+
+    def test_closing_admits_nothing_new_and_still_waits_for_what_is_inside(
+        self,
+    ) -> None:
+        """
+        Both halves. Turning new requests away is what makes an empty count
+        final; the request already running has to finish and be waited for.
+        """
+        inflight = _InFlight()
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def handler() -> None:
+            with inflight:
+                entered.set()
+                release.wait(timeout=10)
+
+        worker = threading.Thread(target=handler)
+        worker.start()
+        self.assertTrue(entered.wait(timeout=10))
+        inflight.close()
+
+        with self.assertRaises(_Stopped):
+            with inflight:
+                self.fail("a request was let in after close")
+        self.assertFalse(inflight.drain(timeout=0.2), "the running request was dropped")
+        release.set()
+        worker.join(timeout=10)
+        self.assertTrue(inflight.drain(timeout=5), "the refused request was counted")
 
     def test_an_idle_service_drains_immediately(self) -> None:
         self.assertTrue(_InFlight().drain(timeout=0.01))

@@ -13,6 +13,23 @@ statements it cannot back.
 
 ## [Unreleased]
 
+## [0.3.2] — 2027-01-01
+
+A patch: two fixes to the MCP server and nothing else. Evidence keeps the
+format it had in 0.3.1. The other changes made since then, including newer
+evidence formats, will come in a later minor release.
+
+### Fixed
+
+- The MCP server now refuses every request once a run has stopped. An agent
+  that kept its connection open could go on calling tools while the run was
+  being judged. Those calls were answered as successful, and most were missing
+  from the evidence with no warning.
+- The MCP server now reads a refused request's body before answering. A
+  valid call sent after a refusal on the same connection was answered 400,
+  and on Windows the refusal itself could be lost. Reading stops at 64 KiB or
+  one second and the connection is then closed.
+
 ## [0.3.1] — 2026-08-30
 
 A patch rather than a minor: nothing here changes what a bundle means, and the
