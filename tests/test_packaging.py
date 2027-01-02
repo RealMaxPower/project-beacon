@@ -297,16 +297,17 @@ class LongDescriptionTests(unittest.TestCase):
 
     README = ROOT / "README.md"
 
-    #: `[label](target)` and `![alt](target)` in one pattern.
-    LINK = re.compile(r"!?\[([^\]]*)\]\(([^)\s]+)\)")
+    #: The target of every `[label](target)` and `![alt](target)`. It starts at
+    #: the `](`, so a link wrapped around an image gives up both of its targets.
+    TARGET = re.compile(r"\]\(([^)\s]+)")
 
     def test_nothing_in_the_readme_is_relative(self) -> None:
-        found = self.LINK.findall(self.README.read_text(encoding="utf-8"))
+        found = self.TARGET.findall(self.README.read_text(encoding="utf-8"))
         self.assertGreater(len(found), 20, "the README stopped linking anything")
         relative = sorted(
             {
                 target
-                for _, target in found
+                for target in found
                 if not target.startswith(("http://", "https://", "mailto:", "#"))
             }
         )
@@ -315,6 +316,17 @@ class LongDescriptionTests(unittest.TestCase):
             [],
             "these resolve against pypi.org on the project page and reach "
             f"nothing; make them absolute: {relative}",
+        )
+
+    def test_a_link_around_an_image_is_checked_too(self) -> None:
+        """
+        A linked badge has two targets. Reading only the image let four
+        relative badge links through, and every release up to 0.3.2 was
+        published with them.
+        """
+        badge = "[![License](https://img.shields.io/a.svg)](LICENSE)"
+        self.assertEqual(
+            self.TARGET.findall(badge), ["https://img.shields.io/a.svg", "LICENSE"]
         )
 
     #: The `label-message-colour` payload of a *static* shields.io badge.
