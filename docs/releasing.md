@@ -3,14 +3,15 @@
 How `project-beacon` reaches PyPI, and the three pieces of state that live
 outside the repository and cannot be checked from a clone.
 
-0.1.0, 0.1.1, 0.1.2, 0.2.0 and 0.3.0 have been released. The three pieces of
-external state below are configured; they are kept here because they cannot be
-checked from a clone, so the only way to know they are still right is to have
-written down what they were set to.
+PyPI lists
+[every released version](https://pypi.org/project/project-beacon/#history). The
+three pieces of external state below are configured; they are kept here because
+they cannot be checked from a clone, so the only way to know they are still
+right is to have written down what they were set to.
 
-0.3.0 is also the release that shows why the list above is worth keeping. The
-version was bumped and its changelog section written a week before anything
-shipped, and the tag was never pushed — so `pyproject.toml` announced a version
+0.3.0 is the release that shows why that is worth writing down. The version was
+bumped and its changelog section written a week before anything shipped, and the
+tag was never pushed — so `pyproject.toml` announced a version
 that existed nowhere, `docs/production-readiness.md` said it was on PyPI, and
 nothing in the suite could contradict either, because no test compares the
 declared version against the tags or against PyPI. Cutting a release and

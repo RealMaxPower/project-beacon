@@ -160,6 +160,10 @@ The generated `mcp-config.json` is in the shape a local host expects:
 }
 ```
 
+Beacon leaves this file, with the token in it, in the run's `workspace` folder.
+Delete it before you share a whole run folder, especially if you reuse the
+token with `--token-env`.
+
 **Cursor** reads `~/.cursor/mcp.json`. Merge the `mcpServers` entry in. Its
 client runs locally, so loopback works and there is nothing else to do.
 
